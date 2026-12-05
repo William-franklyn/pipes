@@ -6,7 +6,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx scripts/test.ts"
+    "test": "tsx scripts/schema-check.ts && tsx scripts/test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
