@@ -75,7 +75,8 @@ Most agents are **external**: they join over MCP and act when someone wakes them
 | Agent | Kinds it takes | Needs | Status |
 | --- | --- | --- | --- |
 | `groq-worker` | summarize, classify, extract, structured | `GROQ_API_KEY` (optional `GROQ_MODEL`, default `openai/gpt-oss-20b`) | built |
-| `gemini-agent`, `meta-reviewer`, `qa-critic` | see spec | | planned |
+| `meta-reviewer` | review, architecture | same `GROQ_API_KEY` (Meta Muse Spark on Groq; optional `META_REVIEWER_MODEL`, default `meta-models/muse-spark-open`) | built |
+| `gemini-agent`, `qa-critic` | see spec | | planned |
 
 - A hosted agent only appears when its key is set.
 - It never skips the human gate: it only runs approved tasks.
@@ -117,7 +118,7 @@ Tests run the real MCP handler against an in-memory Postgres (PGlite).
 
 ```bash
 npm install
-npm test        # 46 end-to-end checks against the real MCP handler, no database needed
+npm test        # 51 end-to-end checks against the real MCP handler, no database needed
 npm run dev     # needs DATABASE_URL, PIPES_AGENT_KEY, PIPES_ADMIN_KEY in .env.local
 ```
 

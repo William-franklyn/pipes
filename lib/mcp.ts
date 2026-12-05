@@ -36,7 +36,7 @@ export const mcpHandler = createMcpHandler(
         description:
           "Put a plan on the Pipes board. Header fields route it: 'kind' picks which agents can take it " +
           "(e.g. code, docs, email; default general). Kinds summarize, classify, extract and structured go to the hosted " +
-          "groq-worker, which Pipes starts by itself and finishes in seconds (put the source text in the plan), 'priority' 1-5 (5 = urgent), 'ttl_minutes' is how long it may " +
+          "groq-worker, and kinds review and architecture go to the hosted meta-reviewer (Meta Muse Spark); Pipes starts them by itself and they finish in seconds (put all the material in the plan), 'priority' 1-5 (5 = urgent), 'ttl_minutes' is how long it may " +
           "wait unclaimed before it expires. It waits for William's approval unless he turned on auto-approve. " +
           "Write the plan as complete step-by-step instructions an agent can follow with no other context.",
         inputSchema: z.object({
@@ -240,7 +240,7 @@ export const mcpHandler = createMcpHandler(
     );
   },
   {
-    serverInfo: { name: "pipes", version: "0.5.0" },
+    serverInfo: { name: "pipes", version: "0.6.0" },
     instructions:
       "Pipes is how agents and William communicate: talk and listen, ask and answer. " +
       "Announce yourself, check read_inbox often, reply with send_message, use ask_question instead of guessing, " +

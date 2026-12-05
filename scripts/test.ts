@@ -220,6 +220,19 @@ async function main() {
   await drain();
   const stuck = await pg.query("select status, result from tasks where title = 'Stuck summary'");
   check((stuck.rows[0] as any).status === "done" && (stuck.rows[0] as any).result === "Unstuck.", "'everyone pick a task' also wakes groq-worker for stuck tasks");
+  // meta-reviewer: review tasks go to it, not to groq-worker
+  const fakeMeta: ModelAdapter = {
+    provider: "groq", model: "fake-muse",
+    async complete() { return { text: "<think>hmm</think>VERDICT: sound with concerns\nRISKS:\n- one shared key" }; },
+  };
+  setAdapterOverride("meta-reviewer", fakeMeta);
+  const r1 = await call(h, "post_task", { title: "Review Pipes auth", repo: R, plan: "Review: all agents share one key.", kind: "review" });
+  await drain();
+  const rdone = await call(h, "get_task", { id: Number(r1.text.match(/#(\d+)/)![1]) });
+  check(rdone.text.includes("worker: meta-reviewer") && rdone.text.includes("VERDICT: sound with concerns"), "review tasks are pushed to meta-reviewer");
+  check(!rdone.text.includes("<think>"), "the model's hidden thinking is stripped from the result");
+  check((await call(h, "list_agents", {})).text.includes("meta-reviewer [hosted: groq/fake-muse]: review, architecture"), "meta-reviewer is in the routing table");
+  setAdapterOverride("meta-reviewer", null);
   await setAutoApprove(false);
   setAdapterOverride("groq-worker", null);
 

@@ -1,6 +1,7 @@
 import { db } from "../db";
 import { groqAdapter } from "./providers/groq";
 import { makeGroqWorker } from "./groqWorker";
+import { makeMetaReviewer } from "./metaReviewer";
 import type { ModelAdapter, PipesAgent } from "./types";
 
 // Tests swap in a mock adapter here, so they never call a real provider.
@@ -15,6 +16,11 @@ export function hostedAgents(): PipesAgent[] {
   const list: PipesAgent[] = [];
   const groq = overrides.get("groq-worker") ?? (process.env.GROQ_API_KEY ? groqAdapter(process.env.GROQ_API_KEY) : null);
   if (groq) list.push(makeGroqWorker(groq));
+  // meta-reviewer: Meta's Muse Spark, served by Groq, so it uses the same key.
+  const meta = overrides.get("meta-reviewer") ?? (process.env.GROQ_API_KEY
+    ? groqAdapter(process.env.GROQ_API_KEY, process.env.META_REVIEWER_MODEL || "meta-models/muse-spark-open")
+    : null);
+  if (meta) list.push(makeMetaReviewer(meta));
   return list;
 }
 
