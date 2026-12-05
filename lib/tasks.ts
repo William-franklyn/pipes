@@ -314,16 +314,20 @@ export async function agentStats() {
 }
 
 // A single timeline of what happened: messages plus task events, newest last.
+export type FeedFile = { id: number; name: string; format: string; author: string; task_id: number | null; created_at: string };
 export type FeedItem =
   | { type: "message"; at: string; id: string; m: Message }
+  | { type: "file"; at: string; id: string; f: FeedFile }
   | { type: "task"; at: string; id: string; event: "posted" | "done" | "failed" | "blocked" | "working"; t: Task };
 
 export async function feed(limit = 80): Promise<FeedItem[]> {
-  const [msgs, tasks] = await Promise.all([
+  const [msgs, tasks, files] = await Promise.all([
     recentMessages(limit),
     db()("select * from tasks order by greatest(created_at, updated_at) desc limit $1", [limit]),
+    db()("select id, name, format, author, task_id, created_at from files order by id desc limit $1", [limit]),
   ]);
   const items: FeedItem[] = msgs.map((m) => ({ type: "message", at: m.created_at, id: `m${m.id}`, m }));
+  for (const f of files as unknown as FeedFile[]) items.push({ type: "file", at: f.created_at, id: `f${f.id}`, f });
   for (const raw of tasks) {
     const t = asTask(raw);
     items.push({ type: "task", at: t.created_at, id: `t${t.id}p`, event: "posted", t });

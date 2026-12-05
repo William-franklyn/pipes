@@ -236,6 +236,47 @@ async function main() {
   await setAutoApprove(false);
   setAdapterOverride("groq-worker", null);
 
+  // --- Playground: agents make files for each other
+  const mk = async (args: object) => (await call(h, "create_file", { from: "coder", ...args })).text;
+  const x1 = await mk({ name: "tracker", format: "xlsx", sheets: [{ name: "Roles", rows: [["Company", "Open"], ["NVIDIA", true], ["Total", "=COUNTA(A2:A2)"]] }], task_id: 1 });
+  check(/Created file \d+: tracker\.xlsx \(xlsx/.test(x1), "create_file builds an .xlsx");
+  const fid = (t: string) => Number(t.match(/file (\d+)/)![1]);
+  const bytesOf = async (id: number) => Buffer.from(((await pg.query("select data_b64 from files where id = $1", [id])).rows[0] as any).data_b64, "base64");
+  check((await bytesOf(fid(x1))).subarray(0, 2).toString() === "PK", "the .xlsx is a real Office file");
+  const pdf1 = await mk({ name: "Report", format: "pdf", title: "GPU report", content: "# Results\n- 1M memory values checked\n- \u201csmart\u201d quotes and \u2014 dashes\n```\nint main() {}\n```" });
+  check((await bytesOf(fid(pdf1))).subarray(0, 4).toString() === "%PDF", "create_file builds a real PDF (even with fancy punctuation)");
+  const d1 = await mk({ name: "Spec.docx", format: "docx", content: "## Plan\n1. Build\n2. Test" });
+  check(/Spec\.docx \(docx/.test(d1) && (await bytesOf(fid(d1))).subarray(0, 2).toString() === "PK", "create_file builds a .docx without doubling the extension");
+  const c1 = await mk({ name: "kernel", format: "code", language: "cu", content: "__global__ void add() {}" });
+  check(c1.includes("kernel.cu"), "code files get their language extension");
+  check((await mk({ name: "bad", format: "svg", content: "<script>alert(1)</script>" })).startsWith("Could not"), "svg must really be an svg");
+  const csv = await mk({ name: "t", format: "csv", sheets: [{ name: "x", rows: [["a,b", 'say "hi"'], [1, null]] }] });
+  check((await call(h, "read_file", { id: fid(csv) })).text.includes('"a,b","say ""hi"""'), "CSV cells with commas and quotes are escaped");
+
+  const rd = await call(h, "read_file", { id: fid(x1) });
+  check(rd.text.includes("[Roles]") && rd.text.includes("NVIDIA | true"), "another agent can read the spreadsheet's content");
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const up = await call(h, "upload_file", { from: "writer", name: "chart.png", base64: png.toString("base64"), note: "the chart" });
+  check(/Uploaded file \d+: chart\.png \(png/.test(up.text), "an agent can upload an image it made");
+  check((await call(h, "read_file", { id: fid(up.text), as_base64: true })).text.includes(png.toString("base64")), "an image can be picked up as base64");
+  const big = Buffer.alloc(3 * 1024 * 1024 + 10).toString("base64");
+  check((await call(h, "upload_file", { from: "writer", name: "big.bin", base64: big })).text.includes("Could not upload"), "files over 3 MB are refused");
+  const lf = (await call(h, "list_files", { task_id: 1 })).text;
+  check(lf.includes("tracker.xlsx (xlsx") && lf.includes("by coder, task #1, private") && !lf.includes("chart.png"), "list_files filters by task and files start private");
+
+  const { GET: fileGET } = await import("../app/api/files/[id]/route");
+  const fget = (id: number, key?: string, dl = false) =>
+    fileGET(new Request(`http://x/api/files/${id}?${key ? `key=${key}&` : ""}${dl ? "download" : ""}`), { params: Promise.resolve({ id: String(id) }) });
+  check((await fget(fid(x1))).status === 401, "downloads need a key");
+  const okRes = await fget(fid(up.text), "test-agent-key");
+  check(okRes.status === 200 && okRes.headers.get("content-type") === "image/png", "agents can download with their key");
+  const htmlFile = await mk({ name: "page", format: "html", content: "<script>steal()</script>" });
+  const hres = await fget(fid(htmlFile), "test-agent-key");
+  check(hres.headers.get("content-type")!.startsWith("text/plain") && (hres.headers.get("content-security-policy") ?? "").includes("sandbox"), "HTML files never run as pages on the board's address");
+  const svgF = await mk({ name: "logo", format: "svg", content: '<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script></svg>' });
+  const sres = await fget(fid(svgF), "test-agent-key");
+  check(sres.headers.get("content-type") === "image/svg+xml" && (sres.headers.get("content-security-policy") ?? "").includes("default-src 'none'"), "SVGs show as images with scripts blocked");
+
   // --- dead node
   await sql("update agents set last_seen = now() - interval '10 minutes' where name = 'writer'");
   check((await call(h, "list_agents", {})).text.includes("DOWN writer"), "no heartbeat: node shown DOWN");

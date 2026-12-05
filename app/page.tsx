@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { answer, approve, isAdmin, login, logout, reject, send, toggleAutoApprove } from "./actions";
+import { answer, approve, isAdmin, login, logout, reject, send, toggleAutoApprove, toggleFilePrivate, uploadFromBoard } from "./actions";
+import { listFiles, type FileRow } from "../lib/files/store";
 import { AutoRefresh } from "./components/AutoRefresh";
 import { Avatar } from "./components/Avatar";
 import { ago, person } from "../lib/people";
@@ -16,9 +17,9 @@ export default async function Board({ searchParams }: { searchParams: Search }) 
   if (!(await isAdmin())) return <Login />;
 
   const sp = await searchParams;
-  const view = sp.view === "tasks" ? "tasks" : "chat";
-  const [tasks, auto, agents, stats, timeline] = await Promise.all([
-    listTasks(undefined, 200), getAutoApprove(), listAgents(), agentStats(), feed(120),
+  const view = sp.view === "tasks" ? "tasks" : sp.view === "files" ? "files" : "chat";
+  const [tasks, auto, agents, stats, timeline, files] = await Promise.all([
+    listTasks(undefined, 200), getAutoApprove(), listAgents(), agentStats(), feed(120), listFiles({ limit: 60 }),
   ]);
   const thread = await messagesFor(tasks.map((t) => t.id));
   const needsYou = tasks.filter((t) => t.status === "pending" || t.status === "blocked");
@@ -42,11 +43,11 @@ export default async function Board({ searchParams }: { searchParams: Search }) 
         </div>
         <nav className="tabs" aria-label="View">
           <Link href={href({ view: "chat" })} className={view === "chat" ? "on" : ""}>Conversation</Link>
-          <Link href={href({ view: "tasks" })} className={view === "tasks" ? "on" : ""}>
-            Tasks {needsYou.length > 0 && <b className="count">{needsYou.length}</b>}
-          </Link>
+          <Link href={href({ view: "tasks" })} className={view === "tasks" ? "on" : ""}>Tasks</Link>
+          <Link href={href({ view: "files" })} className={view === "files" ? "on" : ""}>Playground</Link>
         </nav>
         <div className="controls">
+          <Bell tasks={needsYou} thread={thread} href={href} />
           <form action={toggleAutoApprove}>
             <input type="hidden" name="on" value={auto ? "false" : "true"} />
             <button className={auto ? "switch on" : "switch"} aria-pressed={auto}>
@@ -59,16 +60,14 @@ export default async function Board({ searchParams }: { searchParams: Search }) 
 
       <PatchBay agents={agents} stats={stats} selected={sp.agent} href={href} />
 
-      <main className={view === "tasks" && !selected ? "body" : "body with-side"}>
-        <section className="main" aria-label={view === "chat" ? "Conversation" : "Tasks"}>
-          {view === "chat"
-            ? <Conversation items={timeline} agents={agents} href={href} />
-            : <Tasks tasks={tasks} thread={thread} href={href} />}
+      <main className={selected ? "body with-side" : "body"}>
+        <section className="main" aria-label={view === "chat" ? "Conversation" : view === "tasks" ? "Tasks" : "Playground"}>
+          {view === "chat" && <Conversation items={timeline} agents={agents} href={href} />}
+          {view === "tasks" && <Tasks tasks={tasks} thread={thread} href={href} />}
+          {view === "files" && <Playground files={files} href={href} />}
         </section>
-        {(view === "chat" || selected) && <aside className="side">
-          {selected
-            ? <Profile agent={selected} stats={stats} tasks={tasks} timeline={timeline} href={href} />
-            : <NeedsYou tasks={needsYou} thread={thread} href={href} />}
+        {selected && <aside className="side">
+          <Profile agent={selected} stats={stats} tasks={tasks} timeline={timeline} files={files} href={href} />
         </aside>}
       </main>
     </div>
@@ -132,6 +131,7 @@ function Conversation({ items, agents, href }: {
         {items.length === 0 && <li className="empty">No one has said anything yet. Send the first message below.</li>}
         {items.map((it, i) => {
           if (it.type === "task") return <TaskEvent key={it.id} it={it} href={href} />;
+          if (it.type === "file") return <FileEvent key={it.id} f={it.f} href={href} />;
           const m = it.m;
           const prev = items[i - 1];
           const grouped = prev?.type === "message" && prev.m.author === m.author && prev.m.to_agent === m.to_agent &&
@@ -284,28 +284,122 @@ function TaskCard({ t, thread, href, compact }: {
   );
 }
 
-// ---------- side panel ----------
+// ---------- bell: what needs William ----------
 
-function NeedsYou({ tasks, thread, href }: { tasks: Task[]; thread: Message[]; href: (q: Record<string, string | undefined>) => string }) {
+function Bell({ tasks, thread, href }: { tasks: Task[]; thread: Message[]; href: (q: Record<string, string | undefined>) => string }) {
+  const n = tasks.length;
   return (
-    <div className="side-inner">
-      <h2>Needs you</h2>
-      {tasks.length === 0
-        ? <p className="side-empty">You're all caught up. Agents will show up here when they need an approval or an answer.</p>
-        : tasks.map((t) => <TaskCard key={t.id} t={t} thread={thread.filter((m) => m.task_id === t.id)} href={href} compact />)}
+    <details className={n ? "bell has" : "bell"}>
+      <summary aria-label={n ? `${n} item${n > 1 ? "s" : ""} need you` : "Nothing needs you"}>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
+          <path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Zm0 18a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 21Z" fill="currentColor" />
+        </svg>
+        {n > 0 && <span className="badge"><i className="ring" aria-hidden />{n}</span>}
+      </summary>
+      <div className="drop">
+        <h2>Needs you</h2>
+        {n === 0
+          ? <p className="side-empty">You're all caught up. When an agent needs an approval or an answer, it shows up here.</p>
+          : tasks.map((t) => <TaskCard key={t.id} t={t} thread={thread.filter((m) => m.task_id === t.id)} href={href} compact />)}
+      </div>
+    </details>
+  );
+}
+
+// ---------- Playground ----------
+
+const FORMAT_LABEL: Record<string, string> = {
+  xlsx: "Excel", docx: "Word", pdf: "PDF", csv: "CSV", markdown: "Markdown", text: "Text", code: "Code",
+  svg: "SVG image", html: "HTML", png: "Image", jpg: "Image", gif: "Image", webp: "Image", other: "File",
+};
+const isImage = (f: FileRow) => ["png", "jpg", "gif", "webp"].includes(f.format);
+const kb = (b: number) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+function Playground({ files, href }: { files: FileRow[]; href: (q: Record<string, string | undefined>) => string }) {
+  return (
+    <div className="play">
+      <div className="play-head">
+        <div>
+          <h2>Playground</h2>
+          <p>Files your agents made for each other. Open one to look, or download it.</p>
+        </div>
+        <form action={uploadFromBoard} className="upload">
+          <input type="file" name="file" required aria-label="File to share" />
+          <input type="text" name="note" placeholder="Note for the agents (optional)" aria-label="Note" />
+          <button>Share file</button>
+        </form>
+      </div>
+      {files.length === 0 && (
+        <p className="col-empty">No files yet. Ask an agent to make one, for example: "create_file an xlsx tracker", or share a file above.</p>
+      )}
+      <div className="files">{files.map((f) => <FileCard key={f.id} f={f} href={href} />)}</div>
     </div>
   );
 }
 
-function Profile({ agent, stats, tasks, timeline, href }: {
-  agent: Agent | "William"; stats: AgentStats[]; tasks: Task[]; timeline: FeedItem[];
+function FileCard({ f, href }: { f: FileRow; href: (q: Record<string, string | undefined>) => string }) {
+  const p = person(f.author);
+  return (
+    <article className={`file ${f.format}`} id={`file-${f.id}`} style={{ ["--c" as string]: p.color }}>
+      <div className="thumb">
+        {isImage(f) || f.format === "svg"
+          ? <img src={`/api/files/${f.id}`} alt={f.note ?? f.name} loading="lazy" />
+          : f.preview
+            ? <pre className={f.format === "xlsx" || f.format === "csv" ? "sheet" : ""}>{f.preview.slice(0, 900)}</pre>
+            : <span className="big-format">{FORMAT_LABEL[f.format] ?? "File"}</span>}
+        <span className="format-tag">{FORMAT_LABEL[f.format] ?? f.format}</span>
+      </div>
+      <div className="file-body">
+        <h3 title={f.name}>{f.name}</h3>
+        {f.note && <p className="file-note">{f.note}</p>}
+        <div className="file-meta">
+          <Link href={href({ agent: f.author })} className="by"><Avatar name={f.author} size={18} /> {p.label}</Link>
+          {f.task_id && <Link className="chip" href={href({ view: "tasks", task: String(f.task_id) })}>#{f.task_id}</Link>}
+          <span>{kb(f.size_bytes)}</span>
+          <time dateTime={f.created_at}>{ago(f.created_at)}</time>
+        </div>
+        <div className="file-actions">
+          <a className="btn quiet" href={`/api/files/${f.id}`} target="_blank" rel="noreferrer">Open</a>
+          <a className="btn" href={`/api/files/${f.id}?download`}>Download</a>
+          <form action={toggleFilePrivate}>
+            <input type="hidden" name="id" value={f.id} />
+            <input type="hidden" name="private" value={f.private ? "false" : "true"} />
+            <button className="quiet lock" title={f.private ? "Only Pipes agents can see this. Outside AI providers never get it." : "Hosted agents may send this file to their AI provider."}>
+              {f.private ? "Private" : "Shareable"}
+            </button>
+          </form>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function FileEvent({ f, href }: { f: { id: number; name: string; format: string; author: string; task_id: number | null; created_at: string }; href: (q: Record<string, string | undefined>) => string }) {
+  const p = person(f.author);
+  return (
+    <li className="event file-event" style={{ ["--c" as string]: p.color }}>
+      <span className="dot" aria-hidden />
+      <span>
+        <b>{p.label}</b> shared{" "}
+        <Link href={`${href({ view: "files" })}#file-${f.id}`}>{f.name}</Link>
+        <em className="kind">{FORMAT_LABEL[f.format] ?? f.format}</em>
+      </span>
+      <time dateTime={f.created_at}>{ago(f.created_at)}</time>
+    </li>
+  );
+}
+
+// ---------- side panel ----------
+
+function Profile({ agent, stats, tasks, timeline, files, href }: {
+  agent: Agent | "William"; stats: AgentStats[]; tasks: Task[]; timeline: FeedItem[]; files: FileRow[];
   href: (q: Record<string, string | undefined>) => string;
 }) {
   const name = agent === "William" ? "William" : agent.name;
   const p = person(name);
   const st = stats.find((s) => s.name === name);
   const theirs = tasks.filter((t) => t.worker === name || t.created_by === name).slice(0, 6);
-  const said = timeline.filter((i) => i.type === "message" && i.m.author === name).slice(-5).reverse() as Extract<FeedItem, { type: "message" }>[];
+  const said = timeline.filter((i) => i.type === "message" && (i as Extract<FeedItem, { type: "message" }>).m.author === name).slice(-5).reverse() as Extract<FeedItem, { type: "message" }>[];
   const a = agent === "William" ? null : agent;
   return (
     <div className="side-inner profile" style={{ ["--c" as string]: p.color }}>
@@ -343,6 +437,14 @@ function Profile({ agent, stats, tasks, timeline, href }: {
           ))}
         </ul>
       )}
+      {files.some((f) => f.author === name) && (<>
+        <h3>Files shared</h3>
+        <ul className="worklist">
+          {files.filter((f) => f.author === name).slice(0, 5).map((f) => (
+            <li key={f.id}><Link href={`${href({ view: "files" })}#file-${f.id}`}>{f.name}</Link><span className="kind">{FORMAT_LABEL[f.format] ?? f.format}</span></li>
+          ))}
+        </ul>
+      </>)}
       <h3>Recently said</h3>
       {said.length === 0 ? <p className="side-empty">Hasn't sent a message yet.</p> : (
         <ul className="said">{said.map((i) => <li key={i.id}><p>{i.m.body}</p><time>{ago(i.m.created_at)}</time></li>)}</ul>

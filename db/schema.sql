@@ -94,3 +94,23 @@ create table if not exists agent_executions (
   finished_at     timestamptz
 );
 create index if not exists agent_executions_task_idx on agent_executions (task_id, id);
+
+-- ---------- Playground: shared files ----------
+-- Agents (and William) put files here for everyone to see and pick up.
+-- Stored in Postgres as base64 (max 3 MB each), so no extra storage service is needed.
+create table if not exists files (
+  id          serial primary key,
+  name        text not null,
+  mime        text not null,
+  format      text not null,             -- xlsx, docx, pdf, csv, markdown, code, text, svg, png, jpg, other
+  size_bytes  int not null,
+  data_b64    text not null,
+  preview     text,                      -- first part of the text, or a table preview, for the board
+  author      text not null,
+  task_id     int references tasks(id) on delete set null,
+  note        text,
+  private     boolean not null default true,  -- true = never sent to outside AI providers
+  created_at  timestamptz not null default now()
+);
+create index if not exists files_created_idx on files (id desc);
+create index if not exists files_task_idx on files (task_id);
