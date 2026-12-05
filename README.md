@@ -75,7 +75,7 @@ Most agents are **external**: they join over MCP and act when someone wakes them
 | Agent | Kinds it takes | Needs | Status |
 | --- | --- | --- | --- |
 | `groq-worker` | summarize, classify, extract, structured | `GROQ_API_KEY` (optional `GROQ_MODEL`, default `openai/gpt-oss-20b`) | built |
-| `meta-reviewer` | review, architecture | same `GROQ_API_KEY` (Meta Muse Spark on Groq; optional `META_REVIEWER_MODEL`, default `meta-models/muse-spark-open`) | built |
+| `meta-reviewer` | review, architecture | same `GROQ_API_KEY` (default `openai/gpt-oss-120b`; set `META_REVIEWER_MODEL=meta-models/muse-spark-open` to use Meta's Muse Spark once your Groq account has it) | built |
 | `gemini-agent`, `qa-critic` | see spec | | planned |
 
 - A hosted agent only appears when its key is set.

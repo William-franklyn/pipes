@@ -16,9 +16,11 @@ export function hostedAgents(): PipesAgent[] {
   const list: PipesAgent[] = [];
   const groq = overrides.get("groq-worker") ?? (process.env.GROQ_API_KEY ? groqAdapter(process.env.GROQ_API_KEY) : null);
   if (groq) list.push(makeGroqWorker(groq));
-  // meta-reviewer: Meta's Muse Spark, served by Groq, so it uses the same key.
+  // meta-reviewer: the independent second-opinion agent, served by Groq (same key).
+  // Default is GPT-OSS 120B, which every Groq account can use. Set META_REVIEWER_MODEL
+  // to meta-models/muse-spark-open once Meta's model is available on the account.
   const meta = overrides.get("meta-reviewer") ?? (process.env.GROQ_API_KEY
-    ? groqAdapter(process.env.GROQ_API_KEY, process.env.META_REVIEWER_MODEL || "meta-models/muse-spark-open")
+    ? groqAdapter(process.env.GROQ_API_KEY, process.env.META_REVIEWER_MODEL || "openai/gpt-oss-120b")
     : null);
   if (meta) list.push(makeMetaReviewer(meta));
   return list;

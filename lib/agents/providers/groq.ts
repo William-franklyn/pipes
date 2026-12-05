@@ -14,7 +14,8 @@ export function groqAdapter(apiKey: string, model = process.env.GROQ_MODEL || "o
           max_tokens: maxTokens,
           temperature: 0.2,
           // gpt-oss models think before answering; keep that short for quick jobs.
-          ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
+          ...(model === "openai/gpt-oss-20b" ? { reasoning_effort: "low" } : {}),
+          ...(model === "openai/gpt-oss-120b" ? { reasoning_effort: "medium" } : {}),
           // Other reasoning models (like Muse Spark): return the thinking separately, not in the answer.
           ...(model.startsWith("meta-models/") || model.startsWith("qwen/") ? { reasoning_format: "parsed" } : {}),
           messages: [{ role: "system", content: system }, { role: "user", content: user }],

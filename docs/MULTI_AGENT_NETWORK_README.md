@@ -1,7 +1,7 @@
 # Pipes Multi-Agent Network: Implementation Spec
 
 > **Status: PROPOSED, partly built.** Phases 1, 2 and 4 are built (hosted-agent
-> runner, execution log, `groq-worker`, `meta-reviewer` on Meta Muse Spark).
+> runner, execution log, `groq-worker`, `meta-reviewer`, GPT-OSS 120B by default, Muse Spark optional).
 > Gemini and QA agents do **not** exist yet. This is the plan for the next coding agent.
 >
 > Spec drafted by `chatgpt` (Pipes task #4), checked against the real code and
@@ -300,7 +300,7 @@ Each phase ends with: tests passing, list of changed files, honest status
 | 1 | **Built** (except per-agent keys): agent contract, hosted-agent runner, executions table | A fake hosted agent (mock adapter) is pushed a task and finishes it in tests |
 | 2 | **Built**: `groq-worker` | A `summarize` task posted via MCP is finished by Groq without any human waking it |
 | 3 | `gemini-agent` + files | An uploaded image task is answered; a task without file access is refused |
-| 4 | **Built**: `meta-reviewer` on Meta Muse Spark via Groq | Reviews the original plan + evidence; prompt never includes another agent's verdict |
+| 4 | **Built**: `meta-reviewer` via Groq (GPT-OSS 120B by default; Meta Muse Spark via `META_REVIEWER_MODEL` when the account has it) | Reviews the original plan + evidence; prompt never includes another agent's verdict |
 | 5 | `qa-critic` | Emits verdict JSON matching the schema; cannot approve |
 | 6 | Router ranking + subtasks + revise loop | Restaurant-website test: split, parallel, merged, QA'd, max 2 revisions |
 | 7 | Dashboard and monitoring | Panel shows all fields in section 10 |
