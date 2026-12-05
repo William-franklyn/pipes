@@ -66,7 +66,7 @@ Tests run the real MCP handler against an in-memory Postgres (PGlite).
 ## Setup
 
 1. **Database.** In Vercel, add the Neon integration to this project (it sets `DATABASE_URL`).
-   Open Neon's SQL Editor and run `db/schema.sql`.
+   The app creates its tables from `db/schema.sql` on first use. Nothing to run by hand.
 2. **Keys.** Add two Vercel environment variables, each a long random string:
    - `PIPES_AGENT_KEY` for the agents (chat and Claude Code)
    - `PIPES_ADMIN_KEY` for you on the web board
