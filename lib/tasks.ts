@@ -247,6 +247,14 @@ export async function sendMessage(from: string, to: string, body: string, taskId
     "insert into messages (task_id, author, to_agent, body) values ($1, $2, $3, $4) returning *",
     [taskId ?? null, from, to, body],
   );
+  // Hosted agents don't read messages, but a message to everyone (like "everyone pick
+  // a task") or to a hosted agent by name wakes them to check the board. No model
+  // call happens unless a task is actually waiting for them.
+  if (to === "all") dispatch();
+  else {
+    const a = await db()("select 1 from agents where name = $1 and mode = 'hosted'", [to]);
+    if (a.length) dispatch();
+  }
   return rows[0] as unknown as Message;
 }
 

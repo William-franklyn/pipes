@@ -213,6 +213,13 @@ async function main() {
   await call(h, "post_task", { title: "Another summary", repo: R, plan: "Summarize: X and Y.", kind: "summarize" });
   await drain();
   check((await call(h, "get_task", { id: Number(s6.text.match(/#(\d+)/)![1]) })).text.includes("[approved]"), "general tasks are never taken by a hosted agent");
+  // a stuck groq task gets picked up when someone tells everyone to pick a task
+  await pg.query("insert into tasks (title, repo, plan, kind, status) values ('Stuck summary', 'a/b', 'Summarize: stuck text', 'summarize', 'approved')");
+  fakeGroq.complete = async () => ({ text: "Unstuck." });
+  await call(h, "send_message", { from: "William", to: "all", body: "Everyone pick a task!" });
+  await drain();
+  const stuck = await pg.query("select status, result from tasks where title = 'Stuck summary'");
+  check((stuck.rows[0] as any).status === "done" && (stuck.rows[0] as any).result === "Unstuck.", "'everyone pick a task' also wakes groq-worker for stuck tasks");
   await setAutoApprove(false);
   setAdapterOverride("groq-worker", null);
 
