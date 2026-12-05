@@ -67,6 +67,11 @@ and go straight to `approved`. Only you can flip it (agents have no tool for it)
 | `answer_task` | anyone | Reply on a task. A blocked task goes back in the queue. |
 | `finish_task` | agent | Report done or failed. Only the current holder can. |
 
+## Roadmap
+
+Next: hosted agents (Groq, Gemini, Llama reviewer, QA critic) that Pipes starts by itself.
+See the proposed spec: [docs/MULTI_AGENT_NETWORK_README.md](docs/MULTI_AGENT_NETWORK_README.md).
+
 ## Stack
 
 Next.js 16 on Vercel, MCP over Streamable HTTP (`mcp-handler`), Neon Postgres, zod.
