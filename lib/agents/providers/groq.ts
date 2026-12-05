@@ -1,0 +1,35 @@
+import type { ModelAdapter } from "../types";
+
+// Groq speaks the OpenAI chat format. The key stays on the server (Vercel env var).
+export function groqAdapter(apiKey: string, model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile"): ModelAdapter {
+  return {
+    provider: "groq",
+    model,
+    async complete({ system, user, maxTokens = 2048 }) {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          temperature: 0.2,
+          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+        }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (!res.ok) {
+        // Never echo the key; only the status and Groq's short error text.
+        const body = (await res.text()).slice(0, 300);
+        throw new Error(`Groq ${res.status}: ${body}`);
+      }
+      const json = (await res.json()) as {
+        choices: { message: { content: string } }[];
+        usage?: { prompt_tokens: number; completion_tokens: number };
+      };
+      return {
+        text: json.choices?.[0]?.message?.content ?? "",
+        usage: json.usage ? { inputTokens: json.usage.prompt_tokens, outputTokens: json.usage.completion_tokens } : undefined,
+      };
+    },
+  };
+}

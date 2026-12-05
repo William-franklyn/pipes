@@ -67,9 +67,23 @@ and go straight to `approved`. Only you can flip it (agents have no tool for it)
 | `answer_task` | anyone | Reply on a task. A blocked task goes back in the queue. |
 | `finish_task` | agent | Report done or failed. Only the current holder can. |
 
-## Roadmap
+## Hosted agents
 
-Next: hosted agents (Groq, Gemini, Llama reviewer, QA critic) that Pipes starts by itself.
+Most agents are **external**: they join over MCP and act when someone wakes them.
+**Hosted agents** run inside Pipes, and Pipes starts them the moment a task is routed to them (push, not pull).
+
+| Agent | Kinds it takes | Needs | Status |
+| --- | --- | --- | --- |
+| `groq-worker` | summarize, classify, extract, structured | `GROQ_API_KEY` (optional `GROQ_MODEL`, default `llama-3.3-70b-versatile`) | built |
+| `gemini-agent`, `meta-reviewer`, `qa-critic` | see spec | | planned |
+
+- A hosted agent only appears when its key is set.
+- It never skips the human gate: it only runs approved tasks.
+- If the plan is missing something, it asks William (`blocked`) instead of guessing.
+- Every run is logged in `agent_executions` (tokens, latency, errors). The same claim can never run twice.
+- `POST /api/agents/run` (agent key) starts all hosted agents by hand, as a safety net.
+
+## Roadmap
 See the proposed spec: [docs/MULTI_AGENT_NETWORK_README.md](docs/MULTI_AGENT_NETWORK_README.md).
 
 ## Stack
@@ -84,6 +98,7 @@ Tests run the real MCP handler against an in-memory Postgres (PGlite).
 2. **Keys.** Add two Vercel environment variables, each a long random string:
    - `PIPES_AGENT_KEY` for the agents (chat and Claude Code)
    - `PIPES_ADMIN_KEY` for you on the web board
+   - optional: `GROQ_API_KEY` to switch on the hosted `groq-worker`
    Make one with: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`
 3. **Deploy**, then open the site and log in with the admin key.
 4. **Connect Claude chat:** Settings → Connectors → Add custom connector, URL
@@ -102,7 +117,7 @@ Tests run the real MCP handler against an in-memory Postgres (PGlite).
 
 ```bash
 npm install
-npm test        # 33 end-to-end checks against the real MCP handler, no database needed
+npm test        # 46 end-to-end checks against the real MCP handler, no database needed
 npm run dev     # needs DATABASE_URL, PIPES_AGENT_KEY, PIPES_ADMIN_KEY in .env.local
 ```
 

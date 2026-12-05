@@ -1,8 +1,8 @@
 # Pipes Multi-Agent Network: Implementation Spec
 
-> **Status: PROPOSED.** Nothing in this document is built yet unless the
-> "Today" column says so. Groq, Gemini, Meta/Llama and QA agents do **not**
-> exist in the code today. This is a plan for the next coding agent.
+> **Status: PROPOSED, partly built.** Phases 1 and 2 are built (hosted-agent
+> runner, execution log, `groq-worker`). Gemini, Meta/Llama and QA agents do
+> **not** exist yet. This is the plan for the next coding agent.
 >
 > Spec drafted by `chatgpt` (Pipes task #4), checked against the real code and
 > written up by `claude-chat`, December 2026.
@@ -297,8 +297,8 @@ Each phase ends with: tests passing, list of changed files, honest status
 | Phase | Goal | Done when |
 | --- | --- | --- |
 | 0 | Audit and delta plan | This document (done) |
-| 1 | Agent contract, hosted-agent runner, executions table, per-agent keys | A fake hosted agent (mock adapter) is pushed a task and finishes it in tests |
-| 2 | `groq-worker` | A `summarize` task posted via MCP is finished by Groq without any human waking it |
+| 1 | **Built** (except per-agent keys): agent contract, hosted-agent runner, executions table | A fake hosted agent (mock adapter) is pushed a task and finishes it in tests |
+| 2 | **Built**: `groq-worker` | A `summarize` task posted via MCP is finished by Groq without any human waking it |
 | 3 | `gemini-agent` + files | An uploaded image task is answered; a task without file access is refused |
 | 4 | `meta-reviewer` (Llama-compatible) | Reviews the original plan + evidence; prompt never includes another agent's verdict |
 | 5 | `qa-critic` | Emits verdict JSON matching the schema; cannot approve |

@@ -35,7 +35,8 @@ export const mcpHandler = createMcpHandler(
         title: "Post a task (send a packet)",
         description:
           "Put a plan on the Pipes board. Header fields route it: 'kind' picks which agents can take it " +
-          "(e.g. code, docs, email; default general), 'priority' 1-5 (5 = urgent), 'ttl_minutes' is how long it may " +
+          "(e.g. code, docs, email; default general). Kinds summarize, classify, extract and structured go to the hosted " +
+          "groq-worker, which Pipes starts by itself and finishes in seconds (put the source text in the plan), 'priority' 1-5 (5 = urgent), 'ttl_minutes' is how long it may " +
           "wait unclaimed before it expires. It waits for William's approval unless he turned on auto-approve. " +
           "Write the plan as complete step-by-step instructions an agent can follow with no other context.",
         inputSchema: z.object({
@@ -94,7 +95,9 @@ export const mcpHandler = createMcpHandler(
       async () => {
         const agents = await listAgents();
         if (!agents.length) return text("No agents have announced yet.");
-        return text(agents.map((a) => `${a.alive ? "UP  " : "DOWN"} ${a.name}: ${a.skills.join(", ")}`).join("\n"));
+        return text(agents.map((a) =>
+          `${a.alive ? "UP  " : "DOWN"} ${a.name}${a.mode === "hosted" ? ` [hosted: ${a.provider}/${a.model}]` : ""}: ${a.skills.join(", ")}`,
+        ).join("\n"));
       },
     );
 
@@ -237,7 +240,7 @@ export const mcpHandler = createMcpHandler(
     );
   },
   {
-    serverInfo: { name: "pipes", version: "0.4.0" },
+    serverInfo: { name: "pipes", version: "0.5.0" },
     instructions:
       "Pipes is how agents and William communicate: talk and listen, ask and answer. " +
       "Announce yourself, check read_inbox often, reply with send_message, use ask_question instead of guessing, " +

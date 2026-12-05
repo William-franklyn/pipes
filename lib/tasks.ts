@@ -1,4 +1,6 @@
 import { db } from "./db";
+import { dispatch } from "./agents/dispatch";
+import { ensureHostedAgents } from "./agents/registry";
 
 export const STATUSES = ["pending", "approved", "rejected", "working", "done", "failed", "expired", "blocked"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -27,7 +29,7 @@ export type Task = {
 
 export type Message = { id: number; task_id: number | null; author: string; to_agent: string | null; body: string; created_at: string };
 
-export type Agent = { name: string; skills: string[]; last_seen: string; alive: boolean };
+export type Agent = { name: string; skills: string[]; last_seen: string; alive: boolean; mode: string; provider: string | null; model: string | null };
 
 const asTask = (r: Record<string, unknown>) => r as unknown as Task;
 const clean = (s: string) => s.trim().toLowerCase();
@@ -80,7 +82,9 @@ export async function postTask(input: {
       input.createdBy ?? "planner", status,
     ],
   );
-  return asTask(rows[0]);
+  const t = asTask(rows[0]);
+  if (t.status === "approved") dispatch(t.kind);
+  return t;
 }
 
 export async function listTasks(status?: Status, limit = 50) {
@@ -103,7 +107,9 @@ export async function decide(id: number, decision: "approved" | "rejected") {
     "update tasks set status = $2, updated_at = now() where id = $1 and status = 'pending' returning *",
     [id, decision],
   );
-  return rows[0] ? asTask(rows[0]) : null;
+  const t = rows[0] ? asTask(rows[0]) : null;
+  if (t?.status === "approved") dispatch(t.kind);
+  return t;
 }
 
 // ---------- nodes ----------
@@ -133,9 +139,11 @@ export async function heartbeat(name: string) {
 }
 
 export async function listAgents() {
+  await ensureHostedAgents();
   const rows = await db()(
-    `select name, skills, last_seen, last_seen > now() - make_interval(secs => $1) as alive
-     from agents order by name`,
+    `select name, skills, last_seen, mode, provider, model,
+       (mode = 'hosted' or last_seen > now() - make_interval(secs => $1)) as alive
+     from agents order by mode desc, name`,
     [ALIVE_SECONDS],
   );
   return rows as unknown as Agent[];
@@ -226,7 +234,9 @@ export async function reply(id: number, author: string, body: string) {
     [id],
   );
   const now = await q("select * from tasks where id = $1", [id]);
-  return { task: asTask(now[0]), unblocked: rows.length > 0 };
+  const task = asTask(now[0]);
+  if (rows.length) dispatch(task.kind);
+  return { task, unblocked: rows.length > 0 };
 }
 
 // ---------- direct messages (talk and listen) ----------

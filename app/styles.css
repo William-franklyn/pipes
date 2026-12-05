@@ -53,3 +53,4 @@ textarea { background:var(--panel); color:var(--text); border:1px solid var(--li
 .send { display:flex; gap:6px; }
 .send input { flex:1; }
 select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px; }
+.tag.hosted { color:#58a6ff; border-color:#1f6feb; align-self:flex-start; }

@@ -4,6 +4,14 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { setQuery } from "../lib/db";
 import { decide, setAutoApprove } from "../lib/tasks";
+import { setScheduler } from "../lib/agents/dispatch";
+import { setAdapterOverride } from "../lib/agents/registry";
+import type { ModelAdapter } from "../lib/agents/types";
+
+// Hosted-agent jobs are collected here so the test can wait for them.
+const jobs: Promise<void>[] = [];
+setScheduler((job) => { jobs.push(job()); });
+const drain = async () => { while (jobs.length) await jobs.shift(); };
 
 process.env.PIPES_AGENT_KEY = "test-agent-key";
 
@@ -132,6 +140,77 @@ async function main() {
   // the answer to writer's earlier question was addressed back to writer
   await call(h, "send_message", { from: "coder", to: "William", body: "Need a key for Stripe" });
   check((await call(h, "read_inbox", { agent: "coder" })).text === "No new messages.", "you do not hear your own messages");
+
+  // --- hosted agents: groq-worker with a fake model (no real key, no network)
+  const seen: string[] = [];
+  const fakeGroq: ModelAdapter = {
+    provider: "groq", model: "fake-llama",
+    async complete({ user }) {
+      seen.push(user);
+      if (user.includes("NEEDS INFO")) return { text: "QUESTION: Which language should the summary be in?" };
+      if (user.includes("EXPLODE")) throw new Error("Groq 503: overloaded");
+      return { text: "Summary: three headlines, all about GPUs.", usage: { inputTokens: 120, outputTokens: 9 } };
+    },
+  };
+  check((await call(h, "list_agents", {})).text.includes("groq-worker") === false, "no groq key: groq-worker is off");
+  setAdapterOverride("groq-worker", fakeGroq);
+  check((await call(h, "list_agents", {})).text.includes("UP   groq-worker [hosted: groq/fake-llama]"), "groq-worker joins the routing table as hosted");
+
+  await setAutoApprove(true);
+  const s1 = await call(h, "post_task", { title: "Summarize headlines", repo: R, plan: "Summarize: A. B. C.", kind: "summarize" });
+  const sid = Number(s1.text.match(/#(\d+)/)![1]);
+  await drain();
+  const sdone = await call(h, "get_task", { id: sid });
+  check(sdone.text.includes("[done]") && sdone.text.includes("worker: groq-worker"), "approved summarize task is pushed to groq-worker and done, nobody woke it");
+  check(sdone.text.includes("Summary: three headlines"), "the model's answer is the task result");
+  const ex = await pg.query("select status, input_tokens, output_tokens, idempotency_key from agent_executions where task_id = $1", [sid]);
+  check(ex.rows.length === 1 && (ex.rows[0] as any).status === "ok" && (ex.rows[0] as any).input_tokens === 120, "the run is logged with tokens");
+
+  // idempotency: the same claim never runs twice
+  const before = seen.length;
+  const exRow = (await pg.query("select idempotency_key from agent_executions where task_id = $1", [sid])).rows[0] as any;
+  const dup = await pg.query("insert into agent_executions (task_id, agent, attempt, idempotency_key) values ($1,'groq-worker',1,$2) on conflict (idempotency_key) do nothing returning id", [sid, exRow.idempotency_key]);
+  check(dup.rows.length === 0 && seen.length === before, "a repeated claim with the same key cannot start a second run");
+
+  // a question pauses the task and goes to William
+  const s2 = await call(h, "post_task", { title: "Summarize NEEDS INFO", repo: R, plan: "Summarize this NEEDS INFO text", kind: "summarize" });
+  const hq = Number(s2.text.match(/#(\d+)/)![1]);
+  await drain();
+  check((await call(h, "get_task", { id: hq })).text.includes("[blocked]"), "groq-worker asks instead of guessing: task blocked");
+  // answering sends it back and groq-worker is pushed again
+  fakeGroq.complete = async ({ user }) => { seen.push(user); return { text: "Done in English." }; };
+  await call(h, "answer_task", { id: hq, answer: "English, but now just summarize it." });
+  await drain();
+  const qdone = await call(h, "get_task", { id: hq });
+  check(qdone.text.includes("[done]") && seen[seen.length - 1].includes("English, but now"), "after the answer it runs again and sees the conversation");
+
+  // provider error: task fails with a clear reason, execution logs the error
+  fakeGroq.complete = async () => { throw new Error("Groq 503: overloaded"); };
+  const s3 = await call(h, "post_task", { title: "Classify", repo: R, plan: "Classify these items", kind: "classify" });
+  const eid = Number(s3.text.match(/#(\d+)/)![1]);
+  await drain();
+  check((await call(h, "get_task", { id: eid })).text.includes("could not finish: Groq 503"), "provider error is reported on the task");
+  const ex3 = await pg.query("select status, error from agent_executions where task_id = $1", [eid]);
+  check((ex3.rows[0] as any).status === "error", "error is logged in the execution");
+
+  // pending tasks wait for William; approving pushes to groq
+  await setAutoApprove(false);
+  fakeGroq.complete = async () => ({ text: "Extracted: 3 names." });
+  const s4 = await call(h, "post_task", { title: "Extract names", repo: R, plan: "Extract names from: Ana, Raj, Li", kind: "extract" });
+  const pid = Number(s4.text.match(/#(\d+)/)![1]);
+  await drain();
+  check((await call(h, "get_task", { id: pid })).text.includes("[pending]"), "hosted agents never skip the human gate");
+  await decide(pid, "approved");
+  await drain();
+  check((await call(h, "get_task", { id: pid })).text.includes("Extracted: 3 names."), "approving on the board pushes it to groq-worker");
+
+  // non-groq kinds are left for other agents
+  await setAutoApprove(true);
+  const s5 = await call(h, "post_task", { title: "Write code", repo: R, plan: "Build a feature please", kind: "code" });
+  await drain();
+  check((await call(h, "get_task", { id: Number(s5.text.match(/#(\d+)/)![1]) })).text.includes("[approved]"), "code tasks are not taken by groq-worker");
+  await setAutoApprove(false);
+  setAdapterOverride("groq-worker", null);
 
   // --- dead node
   await sql("update agents set last_seen = now() - interval '10 minutes' where name = 'writer'");

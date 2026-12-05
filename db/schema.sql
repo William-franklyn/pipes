@@ -70,3 +70,27 @@ create table if not exists settings (
   auto_approve  boolean not null default false
 );
 insert into settings (id) values (1) on conflict do nothing;
+
+-- ---------- Hosted agents (Phase 1) ----------
+-- external = joins over MCP and pulls work (Claude chat, Claude Code, ChatGPT)
+-- hosted   = runs inside Pipes and is started by Pipes when work is routed to it
+alter table agents add column if not exists mode text not null default 'external';
+alter table agents add column if not exists provider text;
+alter table agents add column if not exists model text;
+
+-- One row per hosted-agent run: an audit trail that is never edited after it finishes.
+create table if not exists agent_executions (
+  id              serial primary key,
+  task_id         int not null references tasks(id) on delete cascade,
+  agent           text not null,
+  attempt         int not null,
+  idempotency_key text not null unique,      -- task_id:attempt, so a retry never runs twice
+  status          text not null default 'running' check (status in ('running','ok','error')),
+  input_tokens    int,
+  output_tokens   int,
+  latency_ms      int,
+  error           text,
+  started_at      timestamptz not null default now(),
+  finished_at     timestamptz
+);
+create index if not exists agent_executions_task_idx on agent_executions (task_id, id);

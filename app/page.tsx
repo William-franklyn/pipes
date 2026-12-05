@@ -67,6 +67,7 @@ function Nodes({ agents }: { agents: Agent[] }) {
         {agents.map((a) => (
           <div key={a.name} className={`node ${a.alive ? "up" : "down"}`}>
             <b>{a.name}</b>
+            {a.mode === "hosted" && <span className="tag hosted">hosted · {a.provider}/{a.model}</span>}
             <span className="meta">{a.skills.join(" · ")}</span>
           </div>
         ))}
