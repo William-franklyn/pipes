@@ -39,15 +39,20 @@ alter table tasks add constraint tasks_status_check
 
 create index if not exists tasks_route_idx on tasks (status, kind, priority desc, id);
 
--- The conversation on a task: questions from agents, answers from William or the planner.
+-- Messages: agents (and William) talking to each other.
+--   to_agent = an agent name, 'William', or 'all' (broadcast)
+--   task_id  = optional; set when the message is about a task (its conversation)
 create table if not exists messages (
   id          serial primary key,
-  task_id     int not null references tasks(id) on delete cascade,
+  task_id     int references tasks(id) on delete cascade,
   author      text not null,
   body        text not null,
   created_at  timestamptz not null default now()
 );
+alter table messages alter column task_id drop not null;
+alter table messages add column if not exists to_agent text;
 create index if not exists messages_task_idx on messages (task_id, id);
+create index if not exists messages_to_idx on messages (to_agent, id);
 
 -- The routing table: which node can handle which kind of packet.
 create table if not exists agents (
@@ -56,6 +61,8 @@ create table if not exists agents (
   last_seen   timestamptz not null default now(),
   created_at  timestamptz not null default now()
 );
+-- Inbox position: the last message id this agent has read.
+alter table agents add column if not exists inbox_cursor int not null default 0;
 
 -- Board settings. One row. Only the human can change it (from the web board).
 create table if not exists settings (

@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { same } from "../lib/auth";
-import { decide, reply, setAutoApprove } from "../lib/tasks";
+import { decide, reply, sendMessage, setAutoApprove } from "../lib/tasks";
 
 const COOKIE = "pipes_admin";
 
@@ -51,5 +51,14 @@ export async function answer(form: FormData) {
   const body = String(form.get("body") ?? "").trim();
   if (!body) return;
   await reply(Number(form.get("id")), "William", body.slice(0, 10_000));
+  revalidatePath("/");
+}
+
+export async function send(form: FormData) {
+  if (!(await isAdmin())) return;
+  const to = String(form.get("to") ?? "all").trim() || "all";
+  const body = String(form.get("body") ?? "").trim();
+  if (!body) return;
+  await sendMessage("William", to.slice(0, 60), body.slice(0, 10_000));
   revalidatePath("/");
 }

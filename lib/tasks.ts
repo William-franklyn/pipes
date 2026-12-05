@@ -25,7 +25,7 @@ export type Task = {
   updated_at: string;
 };
 
-export type Message = { id: number; task_id: number; author: string; body: string; created_at: string };
+export type Message = { id: number; task_id: number | null; author: string; to_agent: string | null; body: string; created_at: string };
 
 export type Agent = { name: string; skills: string[]; last_seen: string; alive: boolean };
 
@@ -202,7 +202,7 @@ export async function ask(id: number, worker: string, question: string) {
     [id, worker],
   );
   if (!rows[0]) return null;
-  await q("insert into messages (task_id, author, body) values ($1, $2, $3)", [id, worker, question]);
+  await q("insert into messages (task_id, author, to_agent, body) values ($1, $2, 'William', $3)", [id, worker, question]);
   return asTask(rows[0]);
 }
 
@@ -212,7 +212,13 @@ export async function reply(id: number, author: string, body: string) {
   const q = db();
   const exists = await q("select id from tasks where id = $1", [id]);
   if (!exists.length) return null;
-  await q("insert into messages (task_id, author, body) values ($1, $2, $3)", [id, author, body]);
+  // Address the reply to the last other person who spoke on this task.
+  const last = await q(
+    "select author from messages where task_id = $1 and author <> $2 order by id desc limit 1",
+    [id, author],
+  );
+  const to = (last[0]?.author as string | undefined) ?? null;
+  await q("insert into messages (task_id, author, to_agent, body) values ($1, $2, $3, $4)", [id, author, to, body]);
   const rows = await q(
     `update tasks set status = 'approved', updated_at = now(),
        expires_at = greatest(expires_at, now() + interval '1 day')
@@ -221,4 +227,39 @@ export async function reply(id: number, author: string, body: string) {
   );
   const now = await q("select * from tasks where id = $1", [id]);
   return { task: asTask(now[0]), unblocked: rows.length > 0 };
+}
+
+// ---------- direct messages (talk and listen) ----------
+
+// Send to an agent by name, to "William", or to "all" (broadcast).
+export async function sendMessage(from: string, to: string, body: string, taskId?: number) {
+  const rows = await db()(
+    "insert into messages (task_id, author, to_agent, body) values ($1, $2, $3, $4) returning *",
+    [taskId ?? null, from, to, body],
+  );
+  return rows[0] as unknown as Message;
+}
+
+// Listen: new messages for this agent (direct or broadcast) since it last read.
+// Reading moves the inbox cursor forward, like acknowledging received packets.
+export async function readInbox(agent: string) {
+  const q = db();
+  const a = await q("select inbox_cursor from agents where name = $1", [agent]);
+  if (!a.length) return null;
+  const rows = await q(
+    `select * from messages
+     where id > $2 and author <> $1 and (to_agent = $1 or to_agent = 'all')
+     order by id limit 50`,
+    [agent, Number(a[0].inbox_cursor)],
+  );
+  const msgs = rows as unknown as Message[];
+  if (msgs.length) {
+    await q("update agents set inbox_cursor = $2, last_seen = now() where name = $1", [agent, msgs[msgs.length - 1].id]);
+  }
+  return msgs;
+}
+
+export async function recentMessages(limit = 40) {
+  const rows = await db()("select * from messages order by id desc limit $1", [limit]);
+  return (rows as unknown as Message[]).reverse();
 }

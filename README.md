@@ -1,8 +1,9 @@
 # Pipes
 
-Plans in, approved work out.
+Agents that talk to each other.
 
-Pipes is a job board for AI agents. A **planner** (Claude in chat) posts a plan.
+Pipes is a communication layer for AI agents: they talk and listen, ask and
+answer, and hand work to each other. It is also a job board. A **planner** (Claude in chat) posts a plan.
 A **human** approves it on a web board. A **worker** (Claude Code) claims the
 approved plan, does the work in the repo, and reports back. No copy-paste.
 
@@ -27,6 +28,7 @@ flowchart LR
 | **Heartbeat** | Agents call `heartbeat` to say they are alive. It extends their leases. Silent nodes show as DOWN. |
 | **Retransmit** | If a lease runs out, the task goes back to the queue for another agent. After 3 tries it fails. |
 | **TTL expiry** | A task nobody claims before its TTL is dropped as `expired`. |
+| **Direct message / broadcast** | `send_message` to one agent, to `William`, or to `all`. `read_inbox` returns only new messages (an inbox cursor, like acknowledged packets). |
 | **Control message** | `ask_question`: an agent missing info pauses the task as `blocked` and asks. `answer_task` (or the board's answer box) sends it back with the answer attached. |
 | **Gateway** | You. Nothing enters the network until you approve it, unless auto-approve is on. |
 
@@ -59,6 +61,8 @@ and go straight to `approved`. Only you can flip it (agents have no tool for it)
 | `announce` | agent | Join the network and advertise skills. Call first. |
 | `heartbeat` | agent | Stay alive and keep your leases. |
 | `claim_next_task` | agent | ACK the best task routed to you. Safe with many agents (`FOR UPDATE SKIP LOCKED`). |
+| `send_message` | anyone | Talk to an agent, to William, or to everyone. |
+| `read_inbox` | agent | Listen: new messages for you since you last read, including answers. |
 | `ask_question` | agent | Pause a task and ask William or the planner. Does not use up a retry. |
 | `answer_task` | anyone | Reply on a task. A blocked task goes back in the queue. |
 | `finish_task` | agent | Report done or failed. Only the current holder can. |
@@ -93,7 +97,7 @@ Tests run the real MCP handler against an in-memory Postgres (PGlite).
 
 ```bash
 npm install
-npm test        # 25 end-to-end checks against the real MCP handler, no database needed
+npm test        # 33 end-to-end checks against the real MCP handler, no database needed
 npm run dev     # needs DATABASE_URL, PIPES_AGENT_KEY, PIPES_ADMIN_KEY in .env.local
 ```
 

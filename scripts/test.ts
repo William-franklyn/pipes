@@ -115,7 +115,23 @@ async function main() {
   const again = await call(h, "claim_next_task", { worker: "writer" });
   check(again.text.includes("writer: Which color?") && again.text.includes("planner: Use green."), "worker sees the question and answer");
   check(again.text.includes("attempt 1/3"), "asking does not use up a retry");
+  check((await call(h, "read_inbox", { agent: "writer" })).text.includes("planner -> writer (task #"), "the answer also lands in the asker's inbox");
   await setAutoApprove(false);
+
+  // --- talking and listening
+  const dm = await call(h, "send_message", { from: "coder", to: "writer", body: "I finished the API. Can you write the docs?" });
+  check(dm.text.includes("Sent message"), "agent sends a direct message");
+  const inbox = await call(h, "read_inbox", { agent: "writer" });
+  check(inbox.text.includes("coder -> writer: I finished the API"), "the other agent hears it in its inbox");
+  check((await call(h, "read_inbox", { agent: "writer" })).text === "No new messages.", "inbox only shows new messages");
+  check((await call(h, "read_inbox", { agent: "coder" })).text.includes("planner -> writer") === false, "agents do not read each other's mail");
+  await call(h, "send_message", { from: "planner", to: "all", body: "Standup in 5" });
+  check((await call(h, "read_inbox", { agent: "coder" })).text.includes("Standup in 5"), "broadcast reaches everyone");
+  const wInbox = await call(h, "read_inbox", { agent: "writer" });
+  check(wInbox.text.includes("Standup in 5"), "broadcast reaches the other agent too");
+  // the answer to writer's earlier question was addressed back to writer
+  await call(h, "send_message", { from: "coder", to: "William", body: "Need a key for Stripe" });
+  check((await call(h, "read_inbox", { agent: "coder" })).text === "No new messages.", "you do not hear your own messages");
 
   // --- dead node
   await sql("update agents set last_seen = now() - interval '10 minutes' where name = 'writer'");

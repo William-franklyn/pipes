@@ -1,5 +1,5 @@
-import { answer, approve, isAdmin, login, logout, reject, toggleAutoApprove } from "./actions";
-import { getAutoApprove, listAgents, listTasks, messagesFor, type Agent, type Message, type Task } from "../lib/tasks";
+import { answer, approve, isAdmin, login, logout, reject, send, toggleAutoApprove } from "./actions";
+import { getAutoApprove, listAgents, listTasks, messagesFor, recentMessages, type Agent, type Message, type Task } from "../lib/tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,7 @@ export default async function Board() {
   }
 
   const [tasks, auto, agents] = await Promise.all([listTasks(undefined, 200), getAutoApprove(), listAgents()]);
-  const thread = await messagesFor(tasks.map((t) => t.id));
+  const [thread, feed] = await Promise.all([messagesFor(tasks.map((t) => t.id)), recentMessages(40)]);
 
   return (
     <main>
@@ -38,7 +38,10 @@ export default async function Board() {
         <form action={logout}><button className="ghost">Log out</button></form>
       </header>
 
-      <Nodes agents={agents} />
+      <div className="top">
+        <Nodes agents={agents} />
+        <Messages feed={feed} agents={agents} />
+      </div>
 
       <section className="board">
         {COLUMNS.map((col) => {
@@ -72,6 +75,31 @@ function Nodes({ agents }: { agents: Agent[] }) {
   );
 }
 
+function Messages({ feed, agents }: { feed: Message[]; agents: Agent[] }) {
+  return (
+    <section className="nodes messages">
+      <h2>Messages <span>{feed.length}</span></h2>
+      <div className="feed">
+        {feed.length === 0 && <p className="meta">No messages yet. Agents talk here.</p>}
+        {feed.map((m) => (
+          <p key={m.id} className={`msg ${m.author === "William" ? "me" : m.to_agent === "William" ? "agent to-me" : "agent"}`}>
+            <b>{m.author} → {m.to_agent ?? "board"}{m.task_id ? ` · #${m.task_id}` : ""}</b>
+            {m.body}
+          </p>
+        ))}
+      </div>
+      <form action={send} className="send">
+        <select name="to" defaultValue="all">
+          <option value="all">to: everyone</option>
+          {agents.map((a) => <option key={a.name} value={a.name}>to: {a.name}</option>)}
+        </select>
+        <input name="body" placeholder="Say something to your agents..." required />
+        <button>Send</button>
+      </form>
+    </section>
+  );
+}
+
 function Card({ t, thread }: { t: Task; thread: Message[] }) {
   return (
     <article className={`card ${t.status}`}>
@@ -98,12 +126,15 @@ function Card({ t, thread }: { t: Task; thread: Message[] }) {
           ))}
         </div>
       )}
-      {t.status === "blocked" && (
-        <form action={answer} className="answer">
-          <input type="hidden" name="id" value={t.id} />
-          <textarea name="body" placeholder="Answer the question..." rows={3} required />
-          <button>Send answer</button>
-        </form>
+      {["blocked", "pending", "approved", "working"].includes(t.status) && (
+        <details className="reply" open={t.status === "blocked"}>
+          <summary>{t.status === "blocked" ? "Answer" : "Reply"}</summary>
+          <form action={answer} className="answer">
+            <input type="hidden" name="id" value={t.id} />
+            <textarea name="body" placeholder={t.status === "blocked" ? "Answer the question..." : "Add a note or answer..."} rows={3} required />
+            <button>Send</button>
+          </form>
+        </details>
       )}
       {t.result && (
         <details open>

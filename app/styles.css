@@ -45,3 +45,11 @@ button.auto.on { background:var(--warn); }
 .msg b { display:block; font-size:11px; color:var(--muted); }
 .answer { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
 textarea { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; resize:vertical; }
+.top { display:grid; grid-template-columns: 1fr 1.4fr; gap:16px; margin-bottom:16px; }
+.top .nodes { margin-bottom:0; }
+@media (max-width: 900px) { .top { grid-template-columns:1fr; } }
+.feed { display:flex; flex-direction:column; gap:6px; max-height:260px; overflow:auto; margin-bottom:8px; }
+.msg.to-me { border-left-color:var(--warn); }
+.send { display:flex; gap:6px; }
+.send input { flex:1; }
+select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px; }

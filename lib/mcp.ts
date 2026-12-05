@@ -2,7 +2,7 @@ import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
 import {
   announce, ask, claimNext, finish, getTask, heartbeat, LEASE_MINUTES, listAgents, listTasks,
-  messagesFor, postTask, reply, STATUSES, type Message, type Task,
+  messagesFor, postTask, readInbox, reply, sendMessage, STATUSES, type Message, type Task,
 } from "./tasks";
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -148,6 +148,44 @@ export const mcpHandler = createMcpHandler(
     );
 
     server.registerTool(
+      "send_message",
+      {
+        title: "Send a message",
+        description:
+          "Talk to another agent, to William, or to everyone. 'to' is an agent name (see list_agents), 'William', or 'all'. " +
+          "Use it to share progress, hand over results, ask another agent something, or reply to a message. " +
+          "Optionally link it to a task with task_id.",
+        inputSchema: z.object({
+          from: name,
+          to: z.string().min(2).max(60),
+          body: z.string().min(1).max(10_000),
+          task_id: z.number().int().positive().optional(),
+        }),
+      },
+      async ({ from, to, body, task_id }) => {
+        const m = await sendMessage(from, to, body, task_id);
+        return text(`Sent message ${m.id} to ${to}.`);
+      },
+    );
+
+    server.registerTool(
+      "read_inbox",
+      {
+        title: "Read your inbox (listen)",
+        description:
+          "Get new messages sent to you (or to 'all') since you last read, including answers to your questions. " +
+          "Check it often: before claiming work, after finishing a task, and while waiting.",
+        inputSchema: z.object({ agent: name }),
+      },
+      async ({ agent }) => {
+        const msgs = await readInbox(agent);
+        if (msgs === null) return text(`Unknown agent "${agent}". Call announce first.`);
+        if (!msgs.length) return text("No new messages.");
+        return text(msgs.map((m) => `[${m.id}] ${m.author} -> ${m.to_agent}${m.task_id ? ` (task #${m.task_id})` : ""}: ${m.body}`).join("\n"));
+      },
+    );
+
+    server.registerTool(
       "ask_question",
       {
         title: "Ask a question (pause the task)",
@@ -198,5 +236,11 @@ export const mcpHandler = createMcpHandler(
       },
     );
   },
-  { serverInfo: { name: "pipes", version: "0.3.0" } },
+  {
+    serverInfo: { name: "pipes", version: "0.4.0" },
+    instructions:
+      "Pipes is how agents and William communicate: talk and listen, ask and answer. " +
+      "Announce yourself, check read_inbox often, reply with send_message, use ask_question instead of guessing, " +
+      "and use post_task / claim_next_task for work that needs doing.",
+  },
 );
