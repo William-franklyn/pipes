@@ -1,20 +1,44 @@
--- Pipes: one table. Every plan is a task.
--- Life of a task: pending -> approved -> working -> done / failed
---                 pending -> rejected
+-- Pipes: a job board for AI agents, built like a network.
+--   task   = packet   (header: kind, priority, TTL)
+--   agent  = node     (announces its skills, sends heartbeats)
+--   claim  = ACK      (gives the agent a lease; if it goes quiet, the task is resent)
+--
+-- Life of a task:
+--   pending -> approved -> working -> done / failed
+--   pending -> rejected
+--   approved -> expired            (TTL ran out before anyone claimed it)
+--   working  -> approved           (lease ran out, retry) or failed (out of retries)
+
 create table if not exists tasks (
-  id          serial primary key,
-  title       text not null,
-  repo        text not null,              -- e.g. William-franklyn/Market-radar
-  plan        text not null,              -- the full instructions for the worker
-  status      text not null default 'pending'
-              check (status in ('pending','approved','rejected','working','done','failed')),
-  created_by  text not null default 'planner',
-  worker      text,                       -- who claimed it, e.g. claude-code-laptop
-  result      text,                       -- what the worker reports back
-  created_at  timestamptz not null default now(),
-  updated_at  timestamptz not null default now()
+  id            serial primary key,
+  title         text not null,
+  repo          text not null,                 -- e.g. William-franklyn/Market-radar
+  plan          text not null,                 -- full instructions for the worker
+  -- packet header
+  kind          text not null default 'general',   -- routing key, e.g. code, docs, email
+  priority      int  not null default 3 check (priority between 1 and 5),  -- 5 = urgent
+  expires_at    timestamptz not null default now() + interval '1 day',     -- TTL
+  -- delivery
+  status        text not null default 'pending'
+                check (status in ('pending','approved','rejected','working','done','failed','expired')),
+  worker        text,                          -- who holds it now
+  lease_until   timestamptz,                   -- ACK lease; heartbeats extend it
+  attempts      int not null default 0,
+  max_attempts  int not null default 3,
+  created_by    text not null default 'planner',
+  result        text,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
 );
-create index if not exists tasks_status_idx on tasks (status, id);
+create index if not exists tasks_route_idx on tasks (status, kind, priority desc, id);
+
+-- The routing table: which node can handle which kind of packet.
+create table if not exists agents (
+  name        text primary key,
+  skills      text[] not null default '{general}',
+  last_seen   timestamptz not null default now(),
+  created_at  timestamptz not null default now()
+);
 
 -- Board settings. One row. Only the human can change it (from the web board).
 create table if not exists settings (

@@ -1,13 +1,13 @@
 import { approve, isAdmin, login, logout, reject, toggleAutoApprove } from "./actions";
-import { getAutoApprove, listTasks, type Task } from "../lib/tasks";
+import { getAutoApprove, listAgents, listTasks, type Agent, type Task } from "../lib/tasks";
 
 export const dynamic = "force-dynamic";
 
 const COLUMNS: { title: string; statuses: Task["status"][] }[] = [
   { title: "Waiting for you", statuses: ["pending"] },
-  { title: "Approved", statuses: ["approved"] },
-  { title: "Working", statuses: ["working"] },
-  { title: "Finished", statuses: ["done", "failed", "rejected"] },
+  { title: "Queued", statuses: ["approved"] },
+  { title: "In flight", statuses: ["working"] },
+  { title: "Delivered", statuses: ["done", "failed", "rejected", "expired"] },
 ];
 
 export default async function Board() {
@@ -23,21 +23,22 @@ export default async function Board() {
     );
   }
 
-  const [tasks, auto] = await Promise.all([listTasks(undefined, 200), getAutoApprove()]);
+  const [tasks, auto, agents] = await Promise.all([listTasks(undefined, 200), getAutoApprove(), listAgents()]);
 
   return (
     <main>
       <header>
         <h1>Pipes</h1>
-        <p>Plans come in from Claude. You approve. Claude Code does the work and reports back.</p>
+        <p>Tasks are packets. Agents are nodes. You control the gate.</p>
         <form action={toggleAutoApprove}>
           <input type="hidden" name="on" value={auto ? "false" : "true"} />
-          <button className={auto ? "auto on" : "auto ghost"}>
-            Auto-approve: {auto ? "ON" : "OFF"}
-          </button>
+          <button className={auto ? "auto on" : "auto ghost"}>Auto-approve: {auto ? "ON" : "OFF"}</button>
         </form>
         <form action={logout}><button className="ghost">Log out</button></form>
       </header>
+
+      <Nodes agents={agents} />
+
       <section className="board">
         {COLUMNS.map((col) => {
           const items = tasks.filter((t) => col.statuses.includes(t.status));
@@ -53,10 +54,35 @@ export default async function Board() {
   );
 }
 
+function Nodes({ agents }: { agents: Agent[] }) {
+  return (
+    <section className="nodes">
+      <h2>Routing table <span>{agents.filter((a) => a.alive).length} up / {agents.length}</span></h2>
+      {agents.length === 0 && <p className="meta">No agents have announced yet.</p>}
+      <div className="node-list">
+        {agents.map((a) => (
+          <div key={a.name} className={`node ${a.alive ? "up" : "down"}`}>
+            <b>{a.name}</b>
+            <span className="meta">{a.skills.join(" · ")}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Card({ t }: { t: Task }) {
   return (
     <article className={`card ${t.status}`}>
-      <div className="meta">#{t.id} · {t.repo} · <b>{t.status}</b></div>
+      <div className="meta">
+        #{t.id} · {t.repo} · <b>{t.status}</b>
+      </div>
+      <div className="header-row">
+        <span className="tag">{t.kind}</span>
+        <span className="tag">p{t.priority}</span>
+        {t.attempts > 0 && <span className="tag">try {t.attempts}/{t.max_attempts}</span>}
+        {t.worker && <span className="tag">→ {t.worker}</span>}
+      </div>
       <h3>{t.title}</h3>
       <details open={t.status === "pending"}>
         <summary>Plan</summary>
@@ -64,7 +90,7 @@ function Card({ t }: { t: Task }) {
       </details>
       {t.result && (
         <details open>
-          <summary>Result{t.worker ? ` from ${t.worker}` : ""}</summary>
+          <summary>Result</summary>
           <pre>{t.result}</pre>
         </details>
       )}

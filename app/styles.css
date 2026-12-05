@@ -26,3 +26,14 @@ button.ghost { background:transparent; color:var(--text); border:1px solid var(-
 .login form { display:flex; gap:8px; }
 input { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
 button.auto.on { background:var(--warn); }
+.card.expired { border-left-color:var(--muted); opacity:.7; }
+.nodes { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:16px; }
+.nodes h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 10px; }
+.nodes h2 span { background:var(--line); border-radius:99px; padding:0 8px; margin-left:4px; }
+.node-list { display:flex; flex-wrap:wrap; gap:8px; }
+.node { display:flex; flex-direction:column; gap:2px; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); }
+.node b::before { content:"● "; }
+.node.up b::before { color:var(--accent); }
+.node.down b::before { color:var(--bad); }
+.header-row { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+.tag { font-size:11px; background:var(--panel); border:1px solid var(--line); border-radius:99px; padding:0 8px; color:var(--muted); }

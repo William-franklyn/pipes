@@ -1,24 +1,37 @@
 import { db } from "./db";
 
-export const STATUSES = ["pending", "approved", "rejected", "working", "done", "failed"] as const;
+export const STATUSES = ["pending", "approved", "rejected", "working", "done", "failed", "expired"] as const;
 export type Status = (typeof STATUSES)[number];
+
+export const LEASE_MINUTES = 10;   // how long a claim lasts without a heartbeat
+export const ALIVE_SECONDS = 120;  // a node is "up" if it pinged within this window
 
 export type Task = {
   id: number;
   title: string;
   repo: string;
   plan: string;
+  kind: string;
+  priority: number;
+  expires_at: string;
   status: Status;
-  created_by: string;
   worker: string | null;
+  lease_until: string | null;
+  attempts: number;
+  max_attempts: number;
+  created_by: string;
   result: string | null;
   created_at: string;
   updated_at: string;
 };
 
-const asTask = (r: Record<string, unknown>) => r as unknown as Task;
+export type Agent = { name: string; skills: string[]; last_seen: string; alive: boolean };
 
-// Auto-approve mode: when on, new tasks skip "pending" and go straight to "approved".
+const asTask = (r: Record<string, unknown>) => r as unknown as Task;
+const clean = (s: string) => s.trim().toLowerCase();
+
+// ---------- settings ----------
+
 export async function getAutoApprove() {
   const rows = await db()("select auto_approve from settings where id = 1");
   return Boolean(rows[0]?.auto_approve);
@@ -31,16 +44,45 @@ export async function setAutoApprove(on: boolean) {
   );
 }
 
-export async function postTask(title: string, repo: string, plan: string, createdBy = "planner") {
+// ---------- housekeeping (like a router dropping dead packets) ----------
+
+// 1. TTL: approved tasks nobody claimed in time become "expired".
+// 2. Lease: a "working" task whose agent stopped sending heartbeats is resent
+//    (back to "approved") or, after max_attempts, marked "failed".
+export async function sweep() {
+  const q = db();
+  await q(`update tasks set status = 'expired', updated_at = now()
+           where status in ('pending','approved') and expires_at < now()`);
+  await q(`update tasks set
+             status = case when attempts >= max_attempts then 'failed' else 'approved' end,
+             result = case when attempts >= max_attempts
+                      then coalesce(result, '') || 'Lease expired ' || attempts || ' times; gave up.'
+                      else result end,
+             worker = null, lease_until = null, updated_at = now()
+           where status = 'working' and lease_until < now()`);
+}
+
+// ---------- planner ----------
+
+export async function postTask(input: {
+  title: string; repo: string; plan: string;
+  kind?: string; priority?: number; ttlMinutes?: number; createdBy?: string;
+}) {
   const status = (await getAutoApprove()) ? "approved" : "pending";
   const rows = await db()(
-    "insert into tasks (title, repo, plan, created_by, status) values ($1, $2, $3, $4, $5) returning *",
-    [title, repo, plan, createdBy, status],
+    `insert into tasks (title, repo, plan, kind, priority, expires_at, created_by, status)
+     values ($1, $2, $3, $4, $5, now() + make_interval(mins => $6), $7, $8) returning *`,
+    [
+      input.title, input.repo, input.plan,
+      clean(input.kind ?? "general"), input.priority ?? 3, input.ttlMinutes ?? 1440,
+      input.createdBy ?? "planner", status,
+    ],
   );
   return asTask(rows[0]);
 }
 
 export async function listTasks(status?: Status, limit = 50) {
+  await sweep();
   const rows = status
     ? await db()("select * from tasks where status = $1 order by id desc limit $2", [status, limit])
     : await db()("select * from tasks order by id desc limit $1", [limit]);
@@ -48,6 +90,7 @@ export async function listTasks(status?: Status, limit = 50) {
 }
 
 export async function getTask(id: number) {
+  await sweep();
   const rows = await db()("select * from tasks where id = $1", [id]);
   return rows[0] ? asTask(rows[0]) : null;
 }
@@ -61,28 +104,77 @@ export async function decide(id: number, decision: "approved" | "rejected") {
   return rows[0] ? asTask(rows[0]) : null;
 }
 
-// A worker takes the oldest approved task. "for update skip locked" means two
-// workers asking at the same moment can never grab the same task.
-export async function claimNext(worker: string, repo?: string) {
+// ---------- nodes ----------
+
+// Like a router advertising its routes: "I can handle these kinds of packets."
+export async function announce(name: string, skills: string[]) {
+  const list = [...new Set(["general", ...skills.map(clean).filter(Boolean)])];
   const rows = await db()(
-    `update tasks set status = 'working', worker = $1, updated_at = now()
+    `insert into agents (name, skills, last_seen) values ($1, $2, now())
+     on conflict (name) do update set skills = $2, last_seen = now() returning *`,
+    [name, list],
+  );
+  return rows[0] as unknown as Agent;
+}
+
+// "Still alive." Also extends the lease on every task this agent holds.
+export async function heartbeat(name: string) {
+  const q = db();
+  const seen = await q("update agents set last_seen = now() where name = $1 returning name", [name]);
+  if (!seen.length) return null;
+  const held = await q(
+    `update tasks set lease_until = now() + make_interval(mins => $2), updated_at = now()
+     where worker = $1 and status = 'working' returning id`,
+    [name, LEASE_MINUTES],
+  );
+  return held.map((r) => Number(r.id));
+}
+
+export async function listAgents() {
+  const rows = await db()(
+    `select name, skills, last_seen, last_seen > now() - make_interval(secs => $1) as alive
+     from agents order by name`,
+    [ALIVE_SECONDS],
+  );
+  return rows as unknown as Agent[];
+}
+
+// ---------- worker ----------
+
+// Routing: take the best approved task whose kind is in this agent's skills.
+// Highest priority first, then oldest. "for update skip locked" means two agents
+// asking at the same moment can never grab the same task.
+export type ClaimResult = { ok: false; error: string } | { ok: true; task: Task | null };
+
+export async function claimNext(worker: string, repo?: string): Promise<ClaimResult> {
+  await sweep();
+  const q = db();
+  const agent = await q("select skills from agents where name = $1", [worker]);
+  if (!agent.length) return { ok: false, error: `Unknown agent "${worker}". Call announce first.` };
+  await q("update agents set last_seen = now() where name = $1", [worker]);
+
+  const rows = await q(
+    `update tasks set status = 'working', worker = $1, attempts = attempts + 1,
+       lease_until = now() + make_interval(mins => $3), updated_at = now()
      where id = (
-       select id from tasks
-       where status = 'approved' and ($2::text is null or repo = $2)
-       order by id
+       select t.id from tasks t
+       where t.status = 'approved'
+         and exists (select 1 from agents a where a.name = $1 and t.kind = any(a.skills))
+         and ($2::text is null or t.repo = $2)
+       order by t.priority desc, t.id
        limit 1
        for update skip locked
      )
      returning *`,
-    [worker, repo ?? null],
+    [worker, repo ?? null, LEASE_MINUTES],
   );
-  return rows[0] ? asTask(rows[0]) : null;
+  return { ok: true, task: rows[0] ? asTask(rows[0]) : null };
 }
 
-// Only the worker that claimed a task can finish it.
+// Only the agent holding the task can finish it.
 export async function finish(id: number, worker: string, success: boolean, result: string) {
   const rows = await db()(
-    `update tasks set status = $3, result = $4, updated_at = now()
+    `update tasks set status = $3, result = $4, lease_until = null, updated_at = now()
      where id = $1 and worker = $2 and status = 'working' returning *`,
     [id, worker, success ? "done" : "failed", result],
   );

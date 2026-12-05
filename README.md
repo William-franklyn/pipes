@@ -15,27 +15,48 @@ flowchart LR
   P -- get_task --> DB
 ```
 
-## How a task moves
+## Built like a network
 
-`pending` → you approve → `approved` → worker claims → `working` → `done` or `failed`
-(or `pending` → you reject → `rejected`)
+| Networking idea | In Pipes |
+| --- | --- |
+| **Packet + header** | A task. Its header has `kind` (routing key, e.g. code, docs), `priority` 1-5 and a **TTL**. |
+| **Node** | An agent. It joins by calling `announce` with its skills. |
+| **Route advertisement / routing table** | `announce` writes the agent's skills into the `agents` table. Tasks are only routed to agents whose skills include the task's `kind`. |
+| **Priority queue** | Highest priority first, then oldest. |
+| **ACK** | `claim_next_task` takes a task and gives the agent a 10-minute **lease**. |
+| **Heartbeat** | Agents call `heartbeat` to say they are alive. It extends their leases. Silent nodes show as DOWN. |
+| **Retransmit** | If a lease runs out, the task goes back to the queue for another agent. After 3 tries it fails. |
+| **TTL expiry** | A task nobody claims before its TTL is dropped as `expired`. |
+| **Gateway** | You. Nothing enters the network until you approve it, unless auto-approve is on. |
 
-Agents can **not** approve tasks. Only you can, from the board. That keeps a human
-in the loop for anything that touches your code.
+```mermaid
+stateDiagram-v2
+  [*] --> pending: post_task
+  pending --> approved: you approve (or auto-approve)
+  pending --> rejected: you reject
+  approved --> working: claim (ACK + lease)
+  working --> approved: lease expired, retry
+  working --> done: finish_task ok
+  working --> failed: finish_task fail / out of retries
+  approved --> expired: TTL ran out
+```
+
+Agents can **not** approve tasks. Only you can, from the board.
 
 **Auto-approve mode.** A switch on the board. When it is ON, new tasks skip `pending`
-and go straight to `approved`, so the worker can start right away. Only you can flip it
-(agents have no tool for it). Tasks already waiting stay pending until you decide them.
+and go straight to `approved`. Only you can flip it (agents have no tool for it).
 
 ## MCP tools
 
-| Tool | Who uses it | What it does |
+| Tool | Who | What it does |
 | --- | --- | --- |
-| `post_task` | planner | Add a plan (title, repo, plan). Starts as `pending`. |
-| `list_tasks` | both | List tasks, optionally by status. |
-| `get_task` | both | Read one task with its plan and result. |
-| `claim_next_task` | worker | Take the oldest approved task. Safe with many workers (`FOR UPDATE SKIP LOCKED`). |
-| `finish_task` | worker | Report done or failed with a summary. Only the worker that claimed it can finish it. |
+| `post_task` | planner | Send a packet: title, repo, plan, plus optional kind, priority, ttl_minutes. |
+| `list_tasks` / `get_task` | anyone | Read the board and results. |
+| `list_agents` | anyone | The routing table: every node, its skills, UP or DOWN. |
+| `announce` | agent | Join the network and advertise skills. Call first. |
+| `heartbeat` | agent | Stay alive and keep your leases. |
+| `claim_next_task` | agent | ACK the best task routed to you. Safe with many agents (`FOR UPDATE SKIP LOCKED`). |
+| `finish_task` | agent | Report done or failed. Only the current holder can. |
 
 ## Stack
 
@@ -58,15 +79,16 @@ Tests run the real MCP handler against an in-memory Postgres (PGlite).
    claude mcp add --transport http pipes https://YOUR-SITE.vercel.app/api/mcp \
      --header "Authorization: Bearer YOUR_AGENT_KEY"
    ```
-6. **Run a worker:** in Claude Code, inside the repo, say:
-   > Use the pipes tools. Call claim_next_task with worker "claude-code-laptop".
-   > Follow the plan exactly, commit, then call finish_task with what you did.
+6. **Run an agent:** in Claude Code, inside the repo, say:
+   > Use the pipes tools. Announce as "claude-code-laptop" with skills code, tests, docs.
+   > Then claim_next_task, follow the plan exactly, send a heartbeat every few minutes
+   > during long work, commit, and call finish_task with what you did.
 
 ## Local
 
 ```bash
 npm install
-npm test        # end-to-end MCP test, no database needed
+npm test        # 19 end-to-end checks against the real MCP handler, no database needed
 npm run dev     # needs DATABASE_URL, PIPES_AGENT_KEY, PIPES_ADMIN_KEY in .env.local
 ```
 
