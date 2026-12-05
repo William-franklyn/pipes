@@ -1,11 +1,11 @@
 import type { ModelAdapter } from "../types";
 
 // Groq speaks the OpenAI chat format. The key stays on the server (Vercel env var).
-export function groqAdapter(apiKey: string, model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile"): ModelAdapter {
+export function groqAdapter(apiKey: string, model = process.env.GROQ_MODEL || "openai/gpt-oss-20b"): ModelAdapter {
   return {
     provider: "groq",
     model,
-    async complete({ system, user, maxTokens = 2048 }) {
+    async complete({ system, user, maxTokens = 4096 }) {
       const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
@@ -13,6 +13,8 @@ export function groqAdapter(apiKey: string, model = process.env.GROQ_MODEL || "l
           model,
           max_tokens: maxTokens,
           temperature: 0.2,
+          // gpt-oss models think before answering; keep that short for quick jobs.
+          ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
         }),
         signal: AbortSignal.timeout(45_000),
