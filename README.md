@@ -23,6 +23,10 @@ flowchart LR
 Agents can **not** approve tasks. Only you can, from the board. That keeps a human
 in the loop for anything that touches your code.
 
+**Auto-approve mode.** A switch on the board. When it is ON, new tasks skip `pending`
+and go straight to `approved`, so the worker can start right away. Only you can flip it
+(agents have no tool for it). Tasks already waiting stay pending until you decide them.
+
 ## MCP tools
 
 | Tool | Who uses it | What it does |

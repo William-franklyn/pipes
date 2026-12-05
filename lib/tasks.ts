@@ -18,10 +18,24 @@ export type Task = {
 
 const asTask = (r: Record<string, unknown>) => r as unknown as Task;
 
+// Auto-approve mode: when on, new tasks skip "pending" and go straight to "approved".
+export async function getAutoApprove() {
+  const rows = await db()("select auto_approve from settings where id = 1");
+  return Boolean(rows[0]?.auto_approve);
+}
+
+export async function setAutoApprove(on: boolean) {
+  await db()(
+    "insert into settings (id, auto_approve) values (1, $1) on conflict (id) do update set auto_approve = $1",
+    [on],
+  );
+}
+
 export async function postTask(title: string, repo: string, plan: string, createdBy = "planner") {
+  const status = (await getAutoApprove()) ? "approved" : "pending";
   const rows = await db()(
-    "insert into tasks (title, repo, plan, created_by) values ($1, $2, $3, $4) returning *",
-    [title, repo, plan, createdBy],
+    "insert into tasks (title, repo, plan, created_by, status) values ($1, $2, $3, $4, $5) returning *",
+    [title, repo, plan, createdBy, status],
   );
   return asTask(rows[0]);
 }

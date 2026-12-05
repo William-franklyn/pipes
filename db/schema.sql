@@ -15,3 +15,10 @@ create table if not exists tasks (
   updated_at  timestamptz not null default now()
 );
 create index if not exists tasks_status_idx on tasks (status, id);
+
+-- Board settings. One row. Only the human can change it (from the web board).
+create table if not exists settings (
+  id            int primary key default 1 check (id = 1),
+  auto_approve  boolean not null default false
+);
+insert into settings (id) values (1) on conflict do nothing;

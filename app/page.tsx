@@ -1,5 +1,5 @@
-import { approve, isAdmin, login, logout, reject } from "./actions";
-import { listTasks, type Task } from "../lib/tasks";
+import { approve, isAdmin, login, logout, reject, toggleAutoApprove } from "./actions";
+import { getAutoApprove, listTasks, type Task } from "../lib/tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -23,13 +23,19 @@ export default async function Board() {
     );
   }
 
-  const tasks = await listTasks(undefined, 200);
+  const [tasks, auto] = await Promise.all([listTasks(undefined, 200), getAutoApprove()]);
 
   return (
     <main>
       <header>
         <h1>Pipes</h1>
         <p>Plans come in from Claude. You approve. Claude Code does the work and reports back.</p>
+        <form action={toggleAutoApprove}>
+          <input type="hidden" name="on" value={auto ? "false" : "true"} />
+          <button className={auto ? "auto on" : "auto ghost"}>
+            Auto-approve: {auto ? "ON" : "OFF"}
+          </button>
+        </form>
         <form action={logout}><button className="ghost">Log out</button></form>
       </header>
       <section className="board">

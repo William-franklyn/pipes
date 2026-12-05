@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { same } from "../lib/auth";
-import { decide } from "../lib/tasks";
+import { decide, setAutoApprove } from "../lib/tasks";
 
 const COOKIE = "pipes_admin";
 
@@ -37,5 +37,11 @@ export async function approve(form: FormData) {
 export async function reject(form: FormData) {
   if (!(await isAdmin())) return;
   await decide(Number(form.get("id")), "rejected");
+  revalidatePath("/");
+}
+
+export async function toggleAutoApprove(form: FormData) {
+  if (!(await isAdmin())) return;
+  await setAutoApprove(form.get("on") === "true");
   revalidatePath("/");
 }

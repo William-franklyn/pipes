@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { setQuery } from "../lib/db";
-import { decide } from "../lib/tasks";
+import { decide, setAutoApprove } from "../lib/tasks";
 
 process.env.PIPES_AGENT_KEY = "test-agent-key";
 
@@ -65,6 +65,16 @@ async function main() {
 
   const list = await call(h, "list_tasks", { status: "done" });
   check(list.text.includes("#1 [done]"), "list_tasks filters by status");
+
+  await setAutoApprove(true);
+  const auto = await call(h, "post_task", { title: "Auto task", repo: "William-franklyn/pipes", plan: "Do a small thing" });
+  check(auto.text.includes("Auto-approve is on"), "auto-approve: task is approved on arrival");
+  const autoClaim = await call(h, "claim_next_task", { worker: "claude-code" });
+  check(autoClaim.text.includes("#2 [working]"), "auto-approve: worker can claim it right away");
+
+  await setAutoApprove(false);
+  const manual = await call(h, "post_task", { title: "Manual task", repo: "William-franklyn/pipes", plan: "Another small thing" });
+  check(manual.text.includes("Waiting for William"), "auto-approve off: back to manual approval");
 }
 
 main();

@@ -22,7 +22,7 @@ export const mcpHandler = createMcpHandler(
       {
         title: "Post a task",
         description:
-          "Put a plan on the Pipes board. It starts as 'pending' and waits for William to approve it on the web board. " +
+          "Put a plan on the Pipes board. It waits for William to approve it, unless he has turned on auto-approve. " +
           "Write the plan as complete, step-by-step instructions a coding agent can follow without any other context.",
         inputSchema: z.object({
           title: z.string().min(3).max(120),
@@ -32,7 +32,10 @@ export const mcpHandler = createMcpHandler(
       },
       async ({ title, repo, plan }) => {
         const t = await postTask(title, repo, plan);
-        return text(`Posted #${t.id} "${t.title}". Waiting for William to approve it on the board.`);
+        const next = t.status === "approved"
+          ? "Auto-approve is on, so it is ready for a worker now."
+          : "Waiting for William to approve it on the board.";
+        return text(`Posted #${t.id} "${t.title}". ${next}`);
       },
     );
 
