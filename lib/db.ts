@@ -26,6 +26,7 @@ export function db(): Query {
   if (!query) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error("DATABASE_URL is not set");
+    if (url.startsWith("pglite:")) return localDb(url.slice(7)); // local preview only
     const sql = neon(url);
     const raw: Query = (text, params = []) => sql.query(text, params) as Promise<Record<string, unknown>[]>;
     // First use on a fresh database: create the tables. Every statement is
@@ -33,5 +34,21 @@ export function db(): Query {
     ready = (async () => { for (const s of statements()) await raw(s); })();
     query = async (text, params) => { await ready; return raw(text, params); };
   }
+  return query;
+}
+
+// Local preview: an on-disk PGlite database (DATABASE_URL=pglite:./.pglite). Never used on Vercel.
+function localDb(dir: string): Query {
+  const raw = (async () => {
+    const mod = "@electric-sql/pglite";
+    const { PGlite } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ mod);
+    return new PGlite(dir);
+  })();
+  ready = (async () => { const pg = await raw; for (const s of statements()) await pg.query(s); })();
+  query = async (text, params = []) => {
+    await ready;
+    const pg = await raw;
+    return (await pg.query(text, params as unknown[])).rows as Record<string, unknown>[];
+  };
   return query;
 }

@@ -6,7 +6,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx scripts/schema-check.ts && tsx scripts/test.ts"
+    "test": "tsx scripts/schema-check.ts && tsx scripts/test.ts",
+    "preview": "tsx scripts/seed-preview.ts ./.pglite && DATABASE_URL=pglite:./.pglite PIPES_ADMIN_KEY=preview PIPES_AGENT_KEY=preview next dev"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",

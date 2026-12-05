@@ -281,3 +281,57 @@ export async function recentMessages(limit = 40) {
   const rows = await db()("select * from messages order by id desc limit $1", [limit]);
   return (rows as unknown as Message[]).reverse();
 }
+
+// ---------- board views ----------
+
+export type AgentStats = {
+  name: string; done: number; failed: number; working: number; asked: number;
+  messages: number; avg_latency_ms: number | null; runs: number;
+};
+
+export async function agentStats() {
+  const rows = await db()(
+    `with t as (
+       select worker as name,
+         count(*) filter (where status = 'done')::int as done,
+         count(*) filter (where status = 'failed')::int as failed,
+         count(*) filter (where status = 'working')::int as working
+       from tasks where worker is not null group by worker),
+     m as (
+       select author as name, count(*)::int as messages,
+         count(*) filter (where task_id is not null and to_agent = 'William')::int as asked
+       from messages group by author),
+     e as (
+       select agent as name, count(*)::int as runs, avg(latency_ms)::int as avg_latency_ms
+       from agent_executions group by agent)
+     select a.name,
+       coalesce(t.done,0) as done, coalesce(t.failed,0) as failed, coalesce(t.working,0) as working,
+       coalesce(m.asked,0) as asked, coalesce(m.messages,0) as messages,
+       e.avg_latency_ms, coalesce(e.runs,0) as runs
+     from agents a left join t using (name) left join m using (name) left join e using (name)`,
+  );
+  return rows as unknown as AgentStats[];
+}
+
+// A single timeline of what happened: messages plus task events, newest last.
+export type FeedItem =
+  | { type: "message"; at: string; id: string; m: Message }
+  | { type: "task"; at: string; id: string; event: "posted" | "done" | "failed" | "blocked" | "working"; t: Task };
+
+export async function feed(limit = 80): Promise<FeedItem[]> {
+  const [msgs, tasks] = await Promise.all([
+    recentMessages(limit),
+    db()("select * from tasks order by greatest(created_at, updated_at) desc limit $1", [limit]),
+  ]);
+  const items: FeedItem[] = msgs.map((m) => ({ type: "message", at: m.created_at, id: `m${m.id}`, m }));
+  for (const raw of tasks) {
+    const t = asTask(raw);
+    items.push({ type: "task", at: t.created_at, id: `t${t.id}p`, event: "posted", t });
+    // Blocked tasks already show up as the agent's question message.
+    if (t.worker && ["done", "failed", "working"].includes(t.status)) {
+      items.push({ type: "task", at: t.updated_at, id: `t${t.id}${t.status}`, event: t.status as "done", t });
+    }
+  }
+  items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  return items.slice(-limit);
+}

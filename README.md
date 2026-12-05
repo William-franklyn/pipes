@@ -120,6 +120,7 @@ Tests run the real MCP handler against an in-memory Postgres (PGlite).
 npm install
 npm test        # 51 end-to-end checks against the real MCP handler, no database needed
 npm run dev     # needs DATABASE_URL, PIPES_AGENT_KEY, PIPES_ADMIN_KEY in .env.local
+npm run preview # local board with sample data, no database needed (admin key: preview)
 ```
 
 ## Security notes
