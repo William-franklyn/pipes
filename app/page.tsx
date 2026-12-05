@@ -1,10 +1,10 @@
-import { approve, isAdmin, login, logout, reject, toggleAutoApprove } from "./actions";
-import { getAutoApprove, listAgents, listTasks, type Agent, type Task } from "../lib/tasks";
+import { answer, approve, isAdmin, login, logout, reject, toggleAutoApprove } from "./actions";
+import { getAutoApprove, listAgents, listTasks, messagesFor, type Agent, type Message, type Task } from "../lib/tasks";
 
 export const dynamic = "force-dynamic";
 
 const COLUMNS: { title: string; statuses: Task["status"][] }[] = [
-  { title: "Waiting for you", statuses: ["pending"] },
+  { title: "Waiting for you", statuses: ["blocked", "pending"] },
   { title: "Queued", statuses: ["approved"] },
   { title: "In flight", statuses: ["working"] },
   { title: "Delivered", statuses: ["done", "failed", "rejected", "expired"] },
@@ -24,6 +24,7 @@ export default async function Board() {
   }
 
   const [tasks, auto, agents] = await Promise.all([listTasks(undefined, 200), getAutoApprove(), listAgents()]);
+  const thread = await messagesFor(tasks.map((t) => t.id));
 
   return (
     <main>
@@ -45,7 +46,7 @@ export default async function Board() {
           return (
             <div className="column" key={col.title}>
               <h2>{col.title} <span>{items.length}</span></h2>
-              {items.map((t) => <Card key={t.id} t={t} />)}
+              {items.map((t) => <Card key={t.id} t={t} thread={thread.filter((m) => m.task_id === t.id)} />)}
             </div>
           );
         })}
@@ -71,7 +72,7 @@ function Nodes({ agents }: { agents: Agent[] }) {
   );
 }
 
-function Card({ t }: { t: Task }) {
+function Card({ t, thread }: { t: Task; thread: Message[] }) {
   return (
     <article className={`card ${t.status}`}>
       <div className="meta">
@@ -88,6 +89,22 @@ function Card({ t }: { t: Task }) {
         <summary>Plan</summary>
         <pre>{t.plan}</pre>
       </details>
+      {thread.length > 0 && (
+        <div className="thread">
+          {thread.map((m) => (
+            <p key={m.id} className={m.author === "William" || m.author === "planner" ? "msg me" : "msg agent"}>
+              <b>{m.author}</b> {m.body}
+            </p>
+          ))}
+        </div>
+      )}
+      {t.status === "blocked" && (
+        <form action={answer} className="answer">
+          <input type="hidden" name="id" value={t.id} />
+          <textarea name="body" placeholder="Answer the question..." rows={3} required />
+          <button>Send answer</button>
+        </form>
+      )}
       {t.result && (
         <details open>
           <summary>Result</summary>

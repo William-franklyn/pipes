@@ -37,3 +37,11 @@ button.auto.on { background:var(--warn); }
 .node.down b::before { color:var(--bad); }
 .header-row { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
 .tag { font-size:11px; background:var(--panel); border:1px solid var(--line); border-radius:99px; padding:0 8px; color:var(--muted); }
+.card.blocked { border-left-color:#bc8cff; }
+.thread { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
+.msg { margin:0; padding:6px 8px; border-radius:6px; font-size:13px; background:var(--panel); white-space:pre-wrap; }
+.msg.agent { border-left:2px solid #bc8cff; }
+.msg.me { border-left:2px solid var(--accent); }
+.msg b { display:block; font-size:11px; color:var(--muted); }
+.answer { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+textarea { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; resize:vertical; }

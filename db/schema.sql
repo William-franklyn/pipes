@@ -8,6 +8,8 @@
 --   pending -> rejected
 --   approved -> expired            (TTL ran out before anyone claimed it)
 --   working  -> approved           (lease ran out, retry) or failed (out of retries)
+--   working  -> blocked            (agent asked a question)
+--   blocked  -> approved           (someone answered; the answer travels with the task)
 
 create table if not exists tasks (
   id            serial primary key,
@@ -20,7 +22,7 @@ create table if not exists tasks (
   expires_at    timestamptz not null default now() + interval '1 day',     -- TTL
   -- delivery
   status        text not null default 'pending'
-                check (status in ('pending','approved','rejected','working','done','failed','expired')),
+                check (status in ('pending','approved','rejected','working','done','failed','expired','blocked')),
   worker        text,                          -- who holds it now
   lease_until   timestamptz,                   -- ACK lease; heartbeats extend it
   attempts      int not null default 0,
@@ -30,7 +32,22 @@ create table if not exists tasks (
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
+-- Upgrade older databases to allow the 'blocked' status.
+alter table tasks drop constraint if exists tasks_status_check;
+alter table tasks add constraint tasks_status_check
+  check (status in ('pending','approved','rejected','working','done','failed','expired','blocked'));
+
 create index if not exists tasks_route_idx on tasks (status, kind, priority desc, id);
+
+-- The conversation on a task: questions from agents, answers from William or the planner.
+create table if not exists messages (
+  id          serial primary key,
+  task_id     int not null references tasks(id) on delete cascade,
+  author      text not null,
+  body        text not null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists messages_task_idx on messages (task_id, id);
 
 -- The routing table: which node can handle which kind of packet.
 create table if not exists agents (

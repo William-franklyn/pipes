@@ -101,6 +101,22 @@ async function main() {
   await setAutoApprove(false);
   check((await call(h, "post_task", { title: "Manual", repo: R, plan: "needs a human" })).text.includes("Waiting"), "auto-approve off: back to manual");
 
+  // --- questions: agent asks, task pauses, answer sends it back
+  await setAutoApprove(true);
+  await call(h, "post_task", { title: "Needs info", repo: R, plan: "Change the button color", kind: "docs" });
+  const q1 = await call(h, "claim_next_task", { worker: "writer" });
+  const qid = Number(q1.text.match(/#(\d+)/)![1]);
+  const asked = await call(h, "ask_question", { id: qid, worker: "writer", question: "Which color?" });
+  check(asked.text.includes("blocked"), "agent can ask a question; task becomes blocked");
+  check((await call(h, "claim_next_task", { worker: "writer" })).text.includes("Nothing routed"), "blocked task is not routed");
+  check((await call(h, "ask_question", { id: qid, worker: "coder", question: "hello there" })).text.startsWith("Could not"), "only the holder can ask");
+  const ans = await call(h, "answer_task", { id: qid, answer: "Use green." });
+  check(ans.text.includes("back in the queue"), "answer puts it back in the queue");
+  const again = await call(h, "claim_next_task", { worker: "writer" });
+  check(again.text.includes("writer: Which color?") && again.text.includes("planner: Use green."), "worker sees the question and answer");
+  check(again.text.includes("attempt 1/3"), "asking does not use up a retry");
+  await setAutoApprove(false);
+
   // --- dead node
   await sql("update agents set last_seen = now() - interval '10 minutes' where name = 'writer'");
   check((await call(h, "list_agents", {})).text.includes("DOWN writer"), "no heartbeat: node shown DOWN");

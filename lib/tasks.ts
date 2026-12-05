@@ -1,6 +1,6 @@
 import { db } from "./db";
 
-export const STATUSES = ["pending", "approved", "rejected", "working", "done", "failed", "expired"] as const;
+export const STATUSES = ["pending", "approved", "rejected", "working", "done", "failed", "expired", "blocked"] as const;
 export type Status = (typeof STATUSES)[number];
 
 export const LEASE_MINUTES = 10;   // how long a claim lasts without a heartbeat
@@ -24,6 +24,8 @@ export type Task = {
   created_at: string;
   updated_at: string;
 };
+
+export type Message = { id: number; task_id: number; author: string; body: string; created_at: string };
 
 export type Agent = { name: string; skills: string[]; last_seen: string; alive: boolean };
 
@@ -179,4 +181,44 @@ export async function finish(id: number, worker: string, success: boolean, resul
     [id, worker, success ? "done" : "failed", result],
   );
   return rows[0] ? asTask(rows[0]) : null;
+}
+
+// ---------- conversation ----------
+
+export async function messagesFor(taskIds: number[]) {
+  if (!taskIds.length) return [] as Message[];
+  const rows = await db()("select * from messages where task_id = any($1::int[]) order by id", [taskIds]);
+  return rows as unknown as Message[];
+}
+
+// An agent holding a task asks for help. The task pauses as "blocked" and its
+// lease is released. This try does not count against max_attempts.
+export async function ask(id: number, worker: string, question: string) {
+  const q = db();
+  const rows = await q(
+    `update tasks set status = 'blocked', worker = null, lease_until = null,
+       attempts = greatest(attempts - 1, 0), updated_at = now()
+     where id = $1 and worker = $2 and status = 'working' returning *`,
+    [id, worker],
+  );
+  if (!rows[0]) return null;
+  await q("insert into messages (task_id, author, body) values ($1, $2, $3)", [id, worker, question]);
+  return asTask(rows[0]);
+}
+
+// Anyone (William on the board, or the planner) replies. A blocked task goes
+// back in the queue; the answer travels with it in the thread.
+export async function reply(id: number, author: string, body: string) {
+  const q = db();
+  const exists = await q("select id from tasks where id = $1", [id]);
+  if (!exists.length) return null;
+  await q("insert into messages (task_id, author, body) values ($1, $2, $3)", [id, author, body]);
+  const rows = await q(
+    `update tasks set status = 'approved', updated_at = now(),
+       expires_at = greatest(expires_at, now() + interval '1 day')
+     where id = $1 and status = 'blocked' returning *`,
+    [id],
+  );
+  const now = await q("select * from tasks where id = $1", [id]);
+  return { task: asTask(now[0]), unblocked: rows.length > 0 };
 }

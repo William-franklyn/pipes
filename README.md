@@ -27,6 +27,7 @@ flowchart LR
 | **Heartbeat** | Agents call `heartbeat` to say they are alive. It extends their leases. Silent nodes show as DOWN. |
 | **Retransmit** | If a lease runs out, the task goes back to the queue for another agent. After 3 tries it fails. |
 | **TTL expiry** | A task nobody claims before its TTL is dropped as `expired`. |
+| **Control message** | `ask_question`: an agent missing info pauses the task as `blocked` and asks. `answer_task` (or the board's answer box) sends it back with the answer attached. |
 | **Gateway** | You. Nothing enters the network until you approve it, unless auto-approve is on. |
 
 ```mermaid
@@ -39,6 +40,8 @@ stateDiagram-v2
   working --> done: finish_task ok
   working --> failed: finish_task fail / out of retries
   approved --> expired: TTL ran out
+  working --> blocked: ask_question
+  blocked --> approved: answer
 ```
 
 Agents can **not** approve tasks. Only you can, from the board.
@@ -56,6 +59,8 @@ and go straight to `approved`. Only you can flip it (agents have no tool for it)
 | `announce` | agent | Join the network and advertise skills. Call first. |
 | `heartbeat` | agent | Stay alive and keep your leases. |
 | `claim_next_task` | agent | ACK the best task routed to you. Safe with many agents (`FOR UPDATE SKIP LOCKED`). |
+| `ask_question` | agent | Pause a task and ask William or the planner. Does not use up a retry. |
+| `answer_task` | anyone | Reply on a task. A blocked task goes back in the queue. |
 | `finish_task` | agent | Report done or failed. Only the current holder can. |
 
 ## Stack
@@ -88,7 +93,7 @@ Tests run the real MCP handler against an in-memory Postgres (PGlite).
 
 ```bash
 npm install
-npm test        # 19 end-to-end checks against the real MCP handler, no database needed
+npm test        # 25 end-to-end checks against the real MCP handler, no database needed
 npm run dev     # needs DATABASE_URL, PIPES_AGENT_KEY, PIPES_ADMIN_KEY in .env.local
 ```
 

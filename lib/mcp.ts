@@ -1,21 +1,27 @@
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
 import {
-  announce, claimNext, finish, getTask, heartbeat, LEASE_MINUTES, listAgents, listTasks,
-  postTask, STATUSES, type Task,
+  announce, ask, claimNext, finish, getTask, heartbeat, LEASE_MINUTES, listAgents, listTasks,
+  messagesFor, postTask, reply, STATUSES, type Message, type Task,
 } from "./tasks";
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const name = z.string().min(2).max(60).regex(/^[\w.-]+$/, "letters, numbers, dot, dash, underscore");
 const kind = z.string().min(2).max(30).regex(/^[a-zA-Z][\w-]*$/);
 
-function show(t: Task) {
+async function show(t: Task) {
+  const thread = await messagesFor([t.id]);
+  return showWith(t, thread);
+}
+
+function showWith(t: Task, thread: Message[]) {
   return [
     `#${t.id} [${t.status}] ${t.title}`,
     `repo: ${t.repo} | kind: ${t.kind} | priority: ${t.priority} | attempt ${t.attempts}/${t.max_attempts}`,
     `expires: ${new Date(t.expires_at).toISOString()}`,
     t.worker ? `worker: ${t.worker}${t.lease_until ? ` (lease until ${new Date(t.lease_until).toISOString()})` : ""}` : null,
     `\nPLAN:\n${t.plan}`,
+    thread.length ? `\nCONVERSATION:\n${thread.map((m) => `${m.author}: ${m.body}`).join("\n")}` : null,
     t.result ? `\nRESULT:\n${t.result}` : null,
   ].filter(Boolean).join("\n");
 }
@@ -74,7 +80,7 @@ export const mcpHandler = createMcpHandler(
       },
       async ({ id }) => {
         const t = await getTask(id);
-        return text(t ? show(t) : `No task #${id}.`);
+        return text(t ? await show(t) : `No task #${id}.`);
       },
     );
 
@@ -130,13 +136,46 @@ export const mcpHandler = createMcpHandler(
         title: "Claim the next task (ACK)",
         description:
           "Take the best approved task routed to you: its kind matches your skills, highest priority first, then oldest. " +
-          `It becomes 'working' with a ${LEASE_MINUTES}-minute lease. Send heartbeats during long work, then call finish_task.`,
+          `It becomes 'working' with a ${LEASE_MINUTES}-minute lease. Read the CONVERSATION too: it holds answers to earlier questions. ` +
+          "Send heartbeats during long work, then call finish_task, or ask_question if something is missing.",
         inputSchema: z.object({ worker: name, repo: z.string().optional() }),
       },
       async ({ worker, repo }) => {
         const r = await claimNext(worker, repo);
         if (!r.ok) return text(r.error);
-        return text(r.task ? show(r.task) : "Nothing routed to you right now.");
+        return text(r.task ? await show(r.task) : "Nothing routed to you right now.");
+      },
+    );
+
+    server.registerTool(
+      "ask_question",
+      {
+        title: "Ask a question (pause the task)",
+        description:
+          "Use when the plan is missing something or needs William's confirmation. The task pauses as 'blocked', " +
+          "your lease is released, and the question shows on the board. When someone answers, the task returns to the queue " +
+          "with the answer in its CONVERSATION. Do not guess on anything risky; ask.",
+        inputSchema: z.object({ id: z.number().int().positive(), worker: name, question: z.string().min(5).max(5000) }),
+      },
+      async ({ id, worker, question }) => {
+        const t = await ask(id, worker, question);
+        return text(t ? `#${t.id} is now blocked. Your question is on the board. Move on to other work.` : `Could not ask on #${id}: you do not hold it.`);
+      },
+    );
+
+    server.registerTool(
+      "answer_task",
+      {
+        title: "Answer a question",
+        description:
+          "Reply on a task's conversation. If the task is blocked, this puts it back in the queue with your answer. " +
+          "Use it to answer an agent's question, or to add details to any task.",
+        inputSchema: z.object({ id: z.number().int().positive(), answer: z.string().min(1).max(10_000), from: name.optional() }),
+      },
+      async ({ id, answer, from }) => {
+        const r = await reply(id, from ?? "planner", answer);
+        if (!r) return text(`No task #${id}.`);
+        return text(r.unblocked ? `Answered #${id}. It is back in the queue.` : `Added your note to #${id} (status: ${r.task.status}).`);
       },
     );
 
@@ -159,5 +198,5 @@ export const mcpHandler = createMcpHandler(
       },
     );
   },
-  { serverInfo: { name: "pipes", version: "0.2.0" } },
+  { serverInfo: { name: "pipes", version: "0.3.0" } },
 );
