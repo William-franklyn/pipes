@@ -1,0 +1,41 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { same } from "../lib/auth";
+import { decide } from "../lib/tasks";
+
+const COOKIE = "pipes_admin";
+
+export async function isAdmin() {
+  const c = (await cookies()).get(COOKIE)?.value;
+  return same(c, process.env.PIPES_ADMIN_KEY);
+}
+
+export async function login(form: FormData) {
+  const key = String(form.get("key") ?? "");
+  if (same(key, process.env.PIPES_ADMIN_KEY)) {
+    (await cookies()).set(COOKIE, key, {
+      httpOnly: true, secure: true, sameSite: "strict", maxAge: 60 * 60 * 24 * 30,
+    });
+  }
+  redirect("/");
+}
+
+export async function logout() {
+  (await cookies()).delete(COOKIE);
+  redirect("/");
+}
+
+export async function approve(form: FormData) {
+  if (!(await isAdmin())) return;
+  await decide(Number(form.get("id")), "approved");
+  revalidatePath("/");
+}
+
+export async function reject(form: FormData) {
+  if (!(await isAdmin())) return;
+  await decide(Number(form.get("id")), "rejected");
+  revalidatePath("/");
+}
