@@ -19,13 +19,15 @@ export function hostedAgents(): PipesAgent[] {
 }
 
 // Make sure each hosted agent has a row in the routing table, so routing finds it.
+// Hosted agents get ONLY their own capabilities, never "general": a general task
+// may be a question for William or need a full agent, so a narrow model must not take it.
 export async function ensureHostedAgents(agents = hostedAgents()) {
   for (const a of agents) {
     await db()(
       `insert into agents (name, skills, mode, provider, model, last_seen)
        values ($1, $2, 'hosted', $3, $4, now())
        on conflict (name) do update set skills = $2, mode = 'hosted', provider = $3, model = $4`,
-      [a.name, ["general", ...a.capabilities], a.adapter.provider, a.adapter.model],
+      [a.name, a.capabilities, a.adapter.provider, a.adapter.model],
     );
   }
   return agents;

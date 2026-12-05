@@ -154,7 +154,7 @@ async function main() {
   };
   check((await call(h, "list_agents", {})).text.includes("groq-worker") === false, "no groq key: groq-worker is off");
   setAdapterOverride("groq-worker", fakeGroq);
-  check((await call(h, "list_agents", {})).text.includes("UP   groq-worker [hosted: groq/fake-llama]"), "groq-worker joins the routing table as hosted");
+  check((await call(h, "list_agents", {})).text.includes("UP   groq-worker [hosted: groq/fake-llama]: summarize, classify"), "groq-worker joins the routing table as hosted, without general");
 
   await setAutoApprove(true);
   const s1 = await call(h, "post_task", { title: "Summarize headlines", repo: R, plan: "Summarize: A. B. C.", kind: "summarize" });
@@ -209,6 +209,10 @@ async function main() {
   const s5 = await call(h, "post_task", { title: "Write code", repo: R, plan: "Build a feature please", kind: "code" });
   await drain();
   check((await call(h, "get_task", { id: Number(s5.text.match(/#(\d+)/)![1]) })).text.includes("[approved]"), "code tasks are not taken by groq-worker");
+  const s6 = await call(h, "post_task", { title: "What should I build next?", repo: R, plan: "A question for William", kind: "general" });
+  await call(h, "post_task", { title: "Another summary", repo: R, plan: "Summarize: X and Y.", kind: "summarize" });
+  await drain();
+  check((await call(h, "get_task", { id: Number(s6.text.match(/#(\d+)/)![1]) })).text.includes("[approved]"), "general tasks are never taken by a hosted agent");
   await setAutoApprove(false);
   setAdapterOverride("groq-worker", null);
 

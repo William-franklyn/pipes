@@ -48,7 +48,7 @@ export async function runHosted(kind?: string) {
   const agents = await ensureHostedAgents(hostedAgents());
   let handled = 0;
   for (const agent of agents) {
-    if (kind && !["general", ...agent.capabilities].includes(kind)) continue;
+    if (kind && !(agent.capabilities as string[]).includes(kind)) continue;
     for (let i = 0; i < MAX_PER_RUN; i++) {
       const r = await claimNext(agent.name);
       if (!r.ok || !r.task) break;
